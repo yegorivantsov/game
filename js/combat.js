@@ -52,8 +52,8 @@
       mushroom: { hw: 22, h: 55 },
       troll: { hw: 55, h: 140 },
     },
-    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 130 }, // centre-to-centre
-    ENEMY_COOLDOWN: { goblin: 1.2, wolf: 1.0, mushroom: 2.0, troll: 1.0 },
+    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160 }, // centre-to-centre
+    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.1 }, // the troll attacks back to back
     ENEMY_COOLDOWN_JITTER: 0.4,
     ENEMY_SPEED_JITTER: 0.15, // each enemy walks at speed x(1 +- jitter)
     ENEMY_RECOVER: 0.35, // 'attack' state duration after the blow
@@ -69,14 +69,14 @@
     BOSS_PHASES: [0.66, 0.33],
     BOSS_SPEED_PER_PHASE: 0.15,
     SLAM_RADIUS: 230,
-    SLAM_MULT: 1.3,
+    SLAM_MULT: 2.3,
     SLAM_WINDUP_MULT: 1.25,
     SLAM_CLEAR_Y: 30, // a hero higher than this dodges the slam
     SLAM_TRIGGER: 200,
-    CHARGE_TRIGGER: 300,
+    CHARGE_TRIGGER: 200,
     CHARGE_SPEED: 650,
     CHARGE_TIME: 0.7,
-    CHARGE_MULT: 1.2,
+    CHARGE_MULT: 3,
     CHARGE_HIT_H: 84, // the charging troll's hitbox height: a full jump clears it
   };
 

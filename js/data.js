@@ -13,13 +13,13 @@
     { id: 'special', name: 'Special', mult: 3.0, weight: 0.05, color: '#ffd84a' },
   ];
 
-  // Base numbers are placeholders; Task 5 tunes them with the simulator.
+  // Hero/enemy/weapon numbers and wave sizes are tuned with the balance simulator (tools/sim.js).
   const HEROES = [
     {
       id: 'lirel',
       name: 'Lirel',
       cls: 'light',
-      hp: 100,
+      hp: 95,
       speed: 260,
       armor: 0,
       ownWeapon: 'bow',
@@ -30,7 +30,7 @@
       id: 'merlon',
       name: 'Merlon',
       cls: 'medium',
-      hp: 80,
+      hp: 105,
       speed: 220,
       armor: 0,
       ownWeapon: 'staff',
@@ -41,7 +41,7 @@
       id: 'bronn',
       name: 'Bronn',
       cls: 'heavy',
-      hp: 160,
+      hp: 70,
       speed: 180,
       armor: 0.2,
       ownWeapon: 'sword',
@@ -51,7 +51,7 @@
   ];
 
   const WEAPONS = [
-    { type: 'sword', name: 'Sword', baseDamage: 10, reach: 60, ranged: false },
+    { type: 'sword', name: 'Sword', baseDamage: 9, reach: 60, ranged: false },
     { type: 'bow', name: 'Bow', baseDamage: 8, reach: 420, ranged: true },
     { type: 'staff', name: 'Staff', baseDamage: 9, reach: 320, ranged: true },
   ];
@@ -64,10 +64,10 @@
   ];
 
   const ENEMIES = [
-    { id: 'goblin', name: 'Goblin', hp: 30, damage: 8, speed: 90, windup: 0.5 },
-    { id: 'wolf', name: 'Wolf', hp: 22, damage: 10, speed: 170, windup: 0.45 },
-    { id: 'mushroom', name: 'Mushroom', hp: 26, damage: 9, speed: 50, windup: 0.6, ranged: true },
-    { id: 'troll', name: 'Troll', hp: 180, damage: 20, speed: 70, windup: 0.8 },
+    { id: 'goblin', name: 'Goblin', hp: 34, damage: 22.5, speed: 220, windup: 0.5 },
+    { id: 'wolf', name: 'Wolf', hp: 25, damage: 11, speed: 280, windup: 0.45 },
+    { id: 'mushroom', name: 'Mushroom', hp: 26, damage: 7, speed: 50, windup: 0.6, ranged: true },
+    { id: 'troll', name: 'Troll', hp: 204, damage: 9, speed: 200, windup: 0.8 },
   ];
 
   const LEVELS = [
@@ -75,23 +75,23 @@
       world: 1,
       index: 1,
       waves: [
-        [{ enemy: 'goblin', count: 2 }],
-        [{ enemy: 'goblin', count: 3 }],
         [{ enemy: 'goblin', count: 4 }],
+        [{ enemy: 'goblin', count: 5 }],
+        [{ enemy: 'goblin', count: 6 }],
       ],
     },
     {
       world: 1,
       index: 2,
       waves: [
-        [{ enemy: 'goblin', count: 3 }],
+        [{ enemy: 'goblin', count: 4 }],
         [
-          { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 2 },
+          { enemy: 'goblin', count: 3 },
+          { enemy: 'wolf', count: 3 },
         ],
         [
-          { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 3 },
+          { enemy: 'goblin', count: 3 },
+          { enemy: 'wolf', count: 4 },
         ],
       ],
     },
@@ -100,16 +100,16 @@
       index: 3,
       waves: [
         [
-          { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 2 },
+          { enemy: 'goblin', count: 1 },
+          { enemy: 'wolf', count: 1 },
         ],
         [
-          { enemy: 'wolf', count: 2 },
+          { enemy: 'wolf', count: 1 },
           { enemy: 'mushroom', count: 2 },
         ],
         [
           { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 2 },
+          { enemy: 'wolf', count: 1 },
           { enemy: 'mushroom', count: 2 },
         ],
       ],
@@ -119,19 +119,18 @@
       index: 4,
       waves: [
         [
-          { enemy: 'goblin', count: 3 },
-          { enemy: 'wolf', count: 3 },
+          { enemy: 'goblin', count: 1 },
+          { enemy: 'wolf', count: 1 },
+        ],
+        [
+          { enemy: 'goblin', count: 1 },
+          { enemy: 'wolf', count: 1 },
           { enemy: 'mushroom', count: 1 },
         ],
         [
-          { enemy: 'goblin', count: 3 },
-          { enemy: 'wolf', count: 3 },
-          { enemy: 'mushroom', count: 3 },
-        ],
-        [
-          { enemy: 'goblin', count: 4 },
-          { enemy: 'wolf', count: 4 },
-          { enemy: 'mushroom', count: 3 },
+          { enemy: 'goblin', count: 1 },
+          { enemy: 'wolf', count: 1 },
+          { enemy: 'mushroom', count: 1 },
         ],
       ],
     },

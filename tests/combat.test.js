@@ -86,12 +86,13 @@ test('createBattle builds a running battle with the hero on the ground and wave 
   assert.equal(b.coinsEarned, 0);
   assert.deepEqual(b.events, []);
   assert.equal(b.hero.y, 0);
-  assert.equal(b.hero.hp, 100);
-  assert.equal(b.hero.maxHp, 100);
+  assert.equal(b.hero.hp, heroDef('lirel').hp);
+  assert.equal(b.hero.maxHp, heroDef('lirel').hp);
   assert.equal(b.hero.facing, 1);
-  assert.equal(living(b).length, 2); // L1 wave 1 = 2 goblins
+  const wave1 = data.LEVELS[0].waves[0];
+  assert.equal(living(b).length, wave1.reduce((n, g) => n + g.count, 0)); // L1 wave 1 (goblins only)
   for (const e of b.enemies) {
-    assert.equal(e.type, 'goblin');
+    assert.equal(e.type, wave1[0].enemy);
     assert.ok(e.x >= 0 && e.x <= TUNING.ARENA_W);
     assert.ok(Math.abs(e.x - b.hero.x) >= 300, 'enemies do not spawn on top of the hero');
   }
@@ -272,16 +273,16 @@ test('hero level, stones and non-own weapons scale stats', () => {
     },
   });
   const lv = 1 + data.ECONOMY.HERO_LEVEL_SCALE * 5;
-  assert.ok(close(b.hero.maxHp, 100 * lv * 1.1));
+  assert.ok(close(b.hero.maxHp, heroDef('lirel').hp * lv * 1.1));
   assert.equal(b.hero.hp, b.hero.maxHp);
   const d = solo(b, 'goblin', b.hero.x + 50);
   d.hp = d.maxHp = 1000;
   press(b, 'attack');
-  assert.ok(close(d.maxHp - d.hp, 10 * lv), 'sword is not lirel own weapon: no x1.15');
+  assert.ok(close(d.maxHp - d.hp, baseHit('lirel', 'sword') * lv), 'sword is not lirel own weapon: no x1.15');
   d.x = 1500;
   const x0 = b.hero.x;
   run(b, 1, { right: true });
-  assert.ok(close(b.hero.x - x0, 260 * 1.05));
+  assert.ok(close(b.hero.x - x0, heroDef('lirel').speed * 1.05));
 
   // crit stones: every hit is either 1x or 2x, and both happen.
   const stones = [0, 1, 2, 3].map(() => ({ stat: 'crit', rarity: 7 }));
@@ -318,7 +319,7 @@ test('dash: hero takes 0 damage during 0.25 s, dash again before 0.8 s is ignore
   const control = setup();
   const hurtCtl = run(control, 0.25, { left: true });
   assert.equal(count(hurtCtl, 'hurt'), 1, 'without a dash the attack lands');
-  assert.ok(control.hero.hp < 100);
+  assert.ok(control.hero.hp < control.hero.maxHp);
 
   const b = setup();
   const ev = press(b, 'dash', { left: true });
@@ -328,7 +329,7 @@ test('dash: hero takes 0 damage during 0.25 s, dash again before 0.8 s is ignore
   assert.ok(b.hero.dashCd > TUNING.DASH_COOLDOWN - FRAME && b.hero.dashCd <= TUNING.DASH_COOLDOWN);
   const during = run(b, 0.2, { left: true });
   assert.equal(count(during, 'hurt'), 0);
-  assert.equal(b.hero.hp, 100, 'the attack resolved during the invulnerable window');
+  assert.equal(b.hero.hp, b.hero.maxHp, 'the attack resolved during the invulnerable window');
 
   // 0.3 s after the dash, another press is ignored.
   run(b, 0.1);
@@ -369,12 +370,12 @@ test("enemy emits 'telegraph' and deals no damage for the first 0.4 s of its att
       }
       if (ev.type === 'hurt') hurtAt = b.time;
     }
-    if (t0 !== null && b.time - t0 < 0.4) assert.equal(b.hero.hp, 100, 'no damage during windup');
+    if (t0 !== null && b.time - t0 < 0.4) assert.equal(b.hero.hp, b.hero.maxHp, 'no damage during windup');
   }
   assert.ok(t0 !== null && hurtAt !== null);
   const windup = data.ENEMIES.find((e) => e.id === 'goblin').windup;
   assert.ok(hurtAt - t0 >= windup - FRAME && hurtAt - t0 <= windup + FRAME, `hit after ${hurtAt - t0}s`);
-  assert.ok(close(100 - b.hero.hp, 8));
+  assert.ok(close(b.hero.maxHp - b.hero.hp, data.ENEMIES.find((e) => e.id === 'goblin').damage));
 });
 
 test('mushroom keeps its distance and fires projectiles; jumping dodges them', () => {
