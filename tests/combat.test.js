@@ -1,0 +1,634 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const data = require('../js/data.js');
+const rules = require('../js/rules.js');
+const combat = require('../js/combat.js');
+
+const { TUNING } = combat;
+const FRAME = 1 / 30;
+const IDLE = { left: false, right: false, jump: false, attack: false, dash: false, special: false };
+
+function inp(o) {
+  return Object.assign({}, IDLE, o);
+}
+
+function heroDef(id) {
+  return data.HEROES.find((h) => h.id === id);
+}
+
+// Starter loadout: the hero's own weapon type, Normal rarity, level 0, no stones.
+function battle(heroId, opts = {}) {
+  return combat.createBattle(
+    Object.assign(
+      {
+        heroId,
+        weapon: { type: heroDef(heroId).ownWeapon, rarity: 0, level: 0, stones: [] },
+        heroLevel: 0,
+        levelIndex: 1,
+        deaths: 0,
+        seed: 42,
+      },
+      opts
+    )
+  );
+}
+
+// Replace the wave with one hand-placed enemy. A dummy has no AI (never moves or attacks).
+function solo(b, type, x, dummy = true) {
+  b.enemies = [];
+  const e = combat.spawnEnemy(b, type, x);
+  e.dummy = dummy;
+  return e;
+}
+
+// Steps whole frames; returns every event emitted along the way, tagged with the battle time.
+function run(b, seconds, held = {}) {
+  const out = [];
+  const n = Math.round(seconds / FRAME);
+  for (let i = 0; i < n; i++) {
+    combat.stepBattle(b, inp(held), FRAME);
+    for (const ev of b.events) out.push(Object.assign({ t: b.time }, ev));
+  }
+  return out;
+}
+
+function press(b, key, held = {}) {
+  combat.stepBattle(b, inp(Object.assign({}, held, { [key]: true })), FRAME);
+  return b.events.slice();
+}
+
+function types(events) {
+  return events.map((e) => e.type);
+}
+
+function count(events, type) {
+  return events.filter((e) => e.type === type).length;
+}
+
+function living(b) {
+  return b.enemies.filter((e) => e.state !== 'dead');
+}
+
+function baseHit(heroId, weaponType) {
+  const w = data.WEAPONS.find((x) => x.type === weaponType);
+  const own = heroDef(heroId).ownWeapon === weaponType ? 1.15 : 1;
+  return rules.attackDamage(w.baseDamage, 0, 0, 0) * own;
+}
+
+const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
+
+test('createBattle builds a running battle with the hero on the ground and wave 1', () => {
+  const b = battle('lirel');
+  assert.equal(b.status, 'running');
+  assert.equal(b.time, 0);
+  assert.equal(b.wave, 1);
+  assert.equal(b.coinsEarned, 0);
+  assert.deepEqual(b.events, []);
+  assert.equal(b.hero.y, 0);
+  assert.equal(b.hero.hp, 100);
+  assert.equal(b.hero.maxHp, 100);
+  assert.equal(b.hero.facing, 1);
+  assert.equal(living(b).length, 2); // L1 wave 1 = 2 goblins
+  for (const e of b.enemies) {
+    assert.equal(e.type, 'goblin');
+    assert.ok(e.x >= 0 && e.x <= TUNING.ARENA_W);
+    assert.ok(Math.abs(e.x - b.hero.x) >= 300, 'enemies do not spawn on top of the hero');
+  }
+});
+
+test('holding right for 1 s moves hero speed*1 px and stops at arena bounds', () => {
+  const b = battle('lirel');
+  solo(b, 'goblin', 60); // behind the hero, out of the way
+  const x0 = b.hero.x;
+  run(b, 1, { right: true });
+  assert.ok(close(b.hero.x - x0, heroDef('lirel').speed * 1, 1e-6), `moved ${b.hero.x - x0}`);
+  assert.equal(b.hero.facing, 1);
+  run(b, 10, { right: true });
+  assert.equal(b.hero.x, TUNING.ARENA_W - TUNING.HERO_HALF_W);
+
+  const c = battle('bronn');
+  solo(c, 'goblin', 1500);
+  run(c, 1, { left: true });
+  assert.ok(close(c.hero.x, TUNING.HERO_START_X - heroDef('bronn').speed));
+  assert.equal(c.hero.facing, -1);
+  run(c, 10, { left: true });
+  assert.equal(c.hero.x, TUNING.HERO_HALF_W);
+});
+
+test('jump leaves the ground and lands; no mid-air jump', () => {
+  const a = battle('lirel');
+  const b = battle('lirel');
+  solo(a, 'goblin', 1500);
+  solo(b, 'goblin', 1500);
+  press(a, 'jump');
+  press(b, 'jump');
+  run(a, 0.2);
+  run(b, 0.2);
+  assert.ok(a.hero.y > 0, 'hero is airborne');
+  press(a, 'jump'); // mid-air: must be ignored
+  combat.stepBattle(b, inp({}), FRAME);
+  assert.deepEqual(a, b, 'a mid-air jump press changes nothing');
+  const peak = (TUNING.JUMP_VELOCITY * TUNING.JUMP_VELOCITY) / (2 * TUNING.GRAVITY);
+  let maxY = a.hero.y;
+  for (let i = 0; i < 60 && a.hero.y > 0; i++) {
+    combat.stepBattle(a, inp({}), FRAME);
+    maxY = Math.max(maxY, a.hero.y);
+  }
+  assert.equal(a.hero.y, 0, 'landed');
+  assert.equal(a.hero.vy, 0);
+  assert.ok(maxY > peak * 0.9 && maxY <= peak + 1e-6, `peak ${maxY} vs ${peak}`);
+  press(a, 'jump');
+  assert.ok(a.hero.y > 0, 'can jump again after landing');
+});
+
+test('three attacks in 0.6 s windows deal [1,1,1.5] x attackDamage to a dummy', () => {
+  const b = battle('bronn'); // sword, own weapon => x1.15
+  const d = solo(b, 'goblin', b.hero.x + 50);
+  d.hp = d.maxHp = 1000;
+  const base = baseHit('bronn', 'sword');
+  const deltas = [];
+  let combos = [];
+  for (let i = 0; i < 3; i++) {
+    const before = d.hp;
+    const ev = press(b, 'attack');
+    assert.ok(types(ev).includes('hit'));
+    deltas.push(before - d.hp);
+    combos.push(b.hero.combo);
+    run(b, 0.4); // next press lands inside the 0.6 s combo window
+  }
+  assert.ok(close(deltas[0], base) && close(deltas[1], base) && close(deltas[2], base * 1.5), `${deltas}`);
+  assert.deepEqual(combos, [0, 1, 2]);
+  // After the third hit the combo starts again from 1x.
+  let before = d.hp;
+  press(b, 'attack');
+  assert.ok(close(before - d.hp, base));
+  // Waiting longer than the window resets the combo.
+  run(b, 0.4);
+  before = d.hp;
+  press(b, 'attack');
+  assert.ok(close(before - d.hp, base), 'second hit inside window is still 1x');
+  run(b, 0.8);
+  before = d.hp;
+  press(b, 'attack');
+  assert.ok(close(before - d.hp, base), 'window expired: back to 1x');
+  assert.equal(b.hero.combo, 0);
+});
+
+test('melee misses a dummy out of reach or behind the hero', () => {
+  const b = battle('bronn');
+  const d = solo(b, 'goblin', b.hero.x + 200);
+  press(b, 'attack');
+  assert.equal(d.hp, d.maxHp);
+  d.x = b.hero.x - 50; // behind (hero faces right)
+  run(b, 0.5);
+  press(b, 'attack');
+  assert.equal(d.hp, d.maxHp);
+});
+
+test('ranged weapons fire a projectile that hits the first enemy within reach', () => {
+  const b = battle('lirel'); // bow, reach 420
+  const near = solo(b, 'goblin', b.hero.x + 300);
+  near.hp = near.maxHp = 1000;
+  const ev = press(b, 'attack');
+  assert.equal(count(ev, 'hit'), 0, 'arrow is in flight, not instant');
+  assert.equal(b.projectiles.length, 1);
+  run(b, 1);
+  assert.ok(close(near.maxHp - near.hp, baseHit('lirel', 'bow')));
+  assert.equal(b.projectiles.length, 0);
+
+  const c = battle('lirel');
+  const far = solo(c, 'goblin', c.hero.x + 600); // beyond bow reach
+  press(c, 'attack');
+  run(c, 2);
+  assert.equal(far.hp, far.maxHp);
+  assert.equal(c.projectiles.length, 0, 'arrow expires at its reach');
+});
+
+test('hero level, stones and non-own weapons scale stats', () => {
+  const b = battle('lirel', {
+    heroLevel: 5,
+    weapon: {
+      type: 'sword',
+      rarity: 0,
+      level: 0,
+      stones: [
+        { stat: 'health', rarity: 0 },
+        { stat: 'speed', rarity: 0 },
+      ],
+    },
+  });
+  const lv = 1 + data.ECONOMY.HERO_LEVEL_SCALE * 5;
+  assert.ok(close(b.hero.maxHp, 100 * lv * 1.1));
+  assert.equal(b.hero.hp, b.hero.maxHp);
+  const d = solo(b, 'goblin', b.hero.x + 50);
+  d.hp = d.maxHp = 1000;
+  press(b, 'attack');
+  assert.ok(close(d.maxHp - d.hp, 10 * lv), 'sword is not lirel own weapon: no x1.15');
+  d.x = 1500;
+  const x0 = b.hero.x;
+  run(b, 1, { right: true });
+  assert.ok(close(b.hero.x - x0, 260 * 1.05));
+
+  // crit stones: every hit is either 1x or 2x, and both happen.
+  const stones = [0, 1, 2, 3].map(() => ({ stat: 'crit', rarity: 7 }));
+  const c = battle('bronn', { weapon: { type: 'sword', rarity: 0, level: 0, stones } });
+  const t = solo(c, 'goblin', c.hero.x + 50);
+  t.hp = t.maxHp = 1e6;
+  const seen = new Set();
+  for (let i = 0; i < 60; i++) {
+    const before = t.hp;
+    press(c, 'attack');
+    run(c, 0.8); // keep the combo at its first hit
+    const dmg = before - t.hp;
+    const base = baseHit('bronn', 'sword');
+    assert.ok(close(dmg, base) || close(dmg, base * 2), `damage ${dmg}`);
+    seen.add(close(dmg, base) ? 1 : 2);
+  }
+  assert.deepEqual([...seen].sort(), [1, 2]);
+});
+
+test('dash: hero takes 0 damage during 0.25 s, dash again before 0.8 s is ignored', () => {
+  // Hero pinned against the left wall facing left; a goblin right behind it starts an attack.
+  function setup() {
+    const b = battle('lirel');
+    b.hero.x = TUNING.HERO_HALF_W;
+    b.hero.facing = -1;
+    const g = solo(b, 'goblin', TUNING.HERO_HALF_W + 45, false);
+    g.cd = 0;
+    let ev = [];
+    for (let i = 0; i < 30 && !types(ev).includes('telegraph'); i++) ev = run(b, FRAME, { left: true });
+    assert.ok(types(ev).includes('telegraph'));
+    run(b, 0.4, { left: true }); // ~0.1 s of windup left
+    return b;
+  }
+  const control = setup();
+  const hurtCtl = run(control, 0.25, { left: true });
+  assert.equal(count(hurtCtl, 'hurt'), 1, 'without a dash the attack lands');
+  assert.ok(control.hero.hp < 100);
+
+  const b = setup();
+  const ev = press(b, 'dash', { left: true });
+  assert.equal(count(ev, 'dash'), 1);
+  // the dash started at the beginning of this frame
+  assert.ok(close(b.hero.invulnUntil - (b.time - FRAME), TUNING.DASH_INVULN, 1e-9));
+  assert.ok(b.hero.dashCd > TUNING.DASH_COOLDOWN - FRAME && b.hero.dashCd <= TUNING.DASH_COOLDOWN);
+  const during = run(b, 0.2, { left: true });
+  assert.equal(count(during, 'hurt'), 0);
+  assert.equal(b.hero.hp, 100, 'the attack resolved during the invulnerable window');
+
+  // 0.3 s after the dash, another press is ignored.
+  run(b, 0.1);
+  const cd = b.hero.dashCd;
+  assert.ok(cd > 0);
+  const again = press(b, 'dash');
+  assert.equal(count(again, 'dash'), 0);
+  assert.ok(close(b.hero.dashCd, cd - FRAME));
+  run(b, 0.6);
+  assert.equal(b.hero.dashCd, 0);
+  assert.equal(count(press(b, 'dash'), 'dash'), 1, 'after 0.8 s the dash works again');
+});
+
+test('dash moves the hero quickly in the held direction', () => {
+  const b = battle('merlon');
+  solo(b, 'goblin', 1500);
+  const x0 = b.hero.x;
+  press(b, 'dash', { left: true });
+  run(b, 0.3);
+  assert.ok(x0 - b.hero.x > 150, `dashed ${x0 - b.hero.x} px`);
+});
+
+test("enemy emits 'telegraph' and deals no damage for the first 0.4 s of its attack", () => {
+  for (const def of data.ENEMIES) assert.ok(def.windup >= 0.4, `${def.id} windup >= 0.4`);
+
+  const b = battle('lirel');
+  const g = solo(b, 'goblin', b.hero.x + 250, false);
+  let t0 = null;
+  let hurtAt = null;
+  for (let i = 0; i < 300 && hurtAt === null; i++) {
+    combat.stepBattle(b, inp({}), FRAME);
+    for (const ev of b.events) {
+      if (ev.type === 'telegraph' && t0 === null) {
+        t0 = b.time;
+        assert.equal(g.state, 'windup');
+        assert.equal(typeof ev.x, 'number');
+        assert.equal(typeof ev.y, 'number');
+      }
+      if (ev.type === 'hurt') hurtAt = b.time;
+    }
+    if (t0 !== null && b.time - t0 < 0.4) assert.equal(b.hero.hp, 100, 'no damage during windup');
+  }
+  assert.ok(t0 !== null && hurtAt !== null);
+  const windup = data.ENEMIES.find((e) => e.id === 'goblin').windup;
+  assert.ok(hurtAt - t0 >= windup - FRAME && hurtAt - t0 <= windup + FRAME, `hit after ${hurtAt - t0}s`);
+  assert.ok(close(100 - b.hero.hp, 8));
+});
+
+test('mushroom keeps its distance and fires projectiles; jumping dodges them', () => {
+  const b = battle('bronn', { levelIndex: 3 });
+  b.hero.hp = b.hero.maxHp = 1e6;
+  const m = solo(b, 'mushroom', b.hero.x + 100, false);
+  const ev = run(b, 8);
+  const gap = Math.abs(m.x - b.hero.x);
+  assert.ok(gap >= 300 && gap <= 400, `mushroom backs off to ${gap} px`);
+  assert.ok(count(ev, 'telegraph') >= 3);
+  assert.ok(count(ev, 'hurt') >= 1, 'its spores hit a hero standing still');
+  const far = battle('bronn', { levelIndex: 3 });
+  far.hero.hp = far.hero.maxHp = 1e6;
+  const m2 = solo(far, 'mushroom', 1500, false);
+  run(far, 20); // mushrooms are slow (50 px/s)
+  const gap2 = Math.abs(m2.x - far.hero.x);
+  assert.ok(gap2 >= 300 && gap2 <= 400, `mushroom approaches to ${gap2} px`);
+
+  // a spore flies at knee height: a hero at the top of a jump is not hit by it
+  const j = battle('lirel', { levelIndex: 3 });
+  const m3 = solo(j, 'mushroom', j.hero.x + 350, false);
+  m3.cd = 0;
+  let hurt = 0;
+  for (let i = 0; i < 120; i++) {
+    const near = j.projectiles.some((p) => p.owner === 'enemy' && Math.abs(p.x - j.hero.x) < 120);
+    combat.stepBattle(j, inp({ jump: near }), FRAME);
+    hurt += count(j.events, 'hurt');
+  }
+  assert.equal(hurt, 0, 'jumping over the spores avoids them');
+});
+
+const SPECIAL_TEST = "each hero's special damages enemies in its area, emits 'special', and a second press within 8 s does nothing";
+test(SPECIAL_TEST, () => {
+  const cases = {
+    lirel: { mult: 2.5, inside: [300, 150, 450], outside: [600, 80], wait: 0.1 },
+    merlon: { mult: 2.0, inside: [250, 330], outside: [600], wait: 1.2 },
+    bronn: { mult: 1.5, inside: [100, 200], outside: [700], wait: 0.6 },
+  };
+  for (const [heroId, c] of Object.entries(cases)) {
+    const b = battle(heroId);
+    b.enemies = [];
+    const x0 = b.hero.x;
+    const mk = (dx) => {
+      const e = combat.spawnEnemy(b, 'goblin', x0 + dx);
+      e.dummy = true;
+      e.hp = e.maxHp = 1000;
+      return e;
+    };
+    const ins = c.inside.map(mk);
+    const outs = c.outside.map(mk);
+    const ev = press(b, 'special');
+    assert.equal(count(ev, 'special'), 1, `${heroId} emits special`);
+    assert.ok(close(b.hero.specialCd, TUNING.SPECIAL_COOLDOWN, FRAME));
+    run(b, c.wait);
+    const dmg = baseHit(heroId, heroDef(heroId).ownWeapon) * c.mult;
+    for (const e of ins) assert.ok(close(e.maxHp - e.hp, dmg), `${heroId}: enemy at ${e.x} took ${e.maxHp - e.hp}`);
+    for (const e of outs) assert.equal(e.hp, e.maxHp, `${heroId}: enemy at ${e.x} untouched`);
+
+    const hp = b.enemies.map((e) => e.hp);
+    run(b, 2);
+    const again = press(b, 'special');
+    assert.equal(count(again, 'special'), 0, `${heroId}: on cooldown`);
+    run(b, 2);
+    assert.deepEqual(
+      b.enemies.map((e) => e.hp),
+      hp
+    );
+    run(b, 4.2);
+    assert.equal(count(press(b, 'special'), 'special'), 1, `${heroId}: ready again after 8 s`);
+  }
+});
+
+test('bronn shield charge travels 260 px and knocks enemies back', () => {
+  const b = battle('bronn');
+  b.enemies = [];
+  const g = combat.spawnEnemy(b, 'goblin', b.hero.x + 120);
+  g.hp = g.maxHp = 1000;
+  g.cd = 99;
+  const x0 = b.hero.x;
+  press(b, 'special');
+  run(b, 0.5);
+  assert.ok(close(b.hero.x - x0, TUNING.SHIELD_CHARGE_DIST, 1), `charged ${b.hero.x - x0}`);
+  assert.ok(g.x > x0 + 120 + 40, 'goblin was knocked back');
+});
+
+const WAVES_TEST =
+  'three waves: next wave spawns only when the current one is dead; status won and coinsEarned === levelCoins after the last';
+test(WAVES_TEST, () => {
+  const b = battle('lirel', { levelIndex: 1 });
+  b.hero.hp = b.hero.maxHp = 1e9;
+  const sizes = data.LEVELS[0].waves.map((w) => w.reduce((s, g) => s + g.count, 0));
+  for (let w = 1; w <= 3; w++) {
+    assert.equal(b.wave, w);
+    assert.equal(living(b).length, sizes[w - 1]);
+    // kill all but one: the wave does not advance
+    const alive = living(b);
+    for (const e of alive.slice(1)) e.hp = 0;
+    const ev = run(b, 3);
+    assert.ok(count(ev, 'enemyDead') >= sizes[w - 1] - 1);
+    assert.equal(b.wave, w);
+    assert.equal(b.status, 'running');
+    assert.equal(b.coinsEarned, 0);
+    alive[0].hp = 0;
+    if (w < 3) {
+      run(b, 3);
+      assert.equal(b.status, 'running');
+    }
+  }
+  const ev = run(b, 3);
+  assert.equal(b.status, 'won');
+  assert.equal(count(ev, 'win'), 1);
+  assert.equal(b.coinsEarned, rules.levelCoins(1, 1));
+
+  const boss = battle('lirel', { levelIndex: 5 });
+  assert.equal(boss.enemies.length, 1);
+  assert.equal(boss.enemies[0].type, 'troll');
+  assert.equal(boss.enemies[0].phase, 1);
+  assert.equal(boss.enemies[0].maxHp, rules.enemyStats(data.ENEMIES[3], 5, 1).hp);
+  boss.enemies[0].hp = 0;
+  run(boss, 1);
+  assert.equal(boss.status, 'won');
+  assert.equal(boss.coinsEarned, rules.levelCoins(5, 1));
+});
+
+test("boss emits 'phase' exactly once at <=66% and once at <=33% hp", () => {
+  const b = battle('lirel', { levelIndex: 5 });
+  const boss = b.enemies[0];
+  boss.dummy = true;
+  boss.hp = boss.maxHp * 0.67;
+  assert.equal(count(run(b, 1), 'phase'), 0);
+  assert.equal(boss.phase, 1);
+  boss.hp = boss.maxHp * 0.66;
+  assert.equal(count(run(b, 1), 'phase'), 1);
+  assert.equal(boss.phase, 2);
+  assert.equal(count(run(b, 2), 'phase'), 0);
+  boss.hp = boss.maxHp * 0.34;
+  assert.equal(count(run(b, 1), 'phase'), 0);
+  boss.hp = boss.maxHp * 0.33;
+  assert.equal(count(run(b, 1), 'phase'), 1);
+  assert.equal(boss.phase, 3);
+  boss.hp = boss.maxHp * 0.1;
+  assert.equal(count(run(b, 2), 'phase'), 0);
+
+  const c = battle('lirel', { levelIndex: 5 });
+  c.enemies[0].dummy = true;
+  c.enemies[0].hp = c.enemies[0].maxHp * 0.2; // one huge hit crosses both thresholds
+  assert.equal(count(run(c, 1), 'phase'), 2);
+  assert.equal(c.enemies[0].phase, 3);
+});
+
+test('troll slams in phase 2 (jumping avoids it) and charges in phase 3', () => {
+  const b = battle('bronn', { levelIndex: 5, seed: 3 });
+  b.hero.hp = b.hero.maxHp = 1e9;
+  const boss = b.enemies[0];
+  boss.x = b.hero.x + 150;
+  boss.hp = boss.maxHp * 0.5;
+  run(b, 0.1);
+  assert.equal(boss.phase, 2);
+  const attacks = new Set();
+  for (let i = 0; i < 600; i++) {
+    combat.stepBattle(b, inp({}), FRAME);
+    if (boss.state === 'windup') attacks.add(boss.attack);
+  }
+  assert.ok(attacks.has('slam'), `phase 2 attacks: ${[...attacks]}`);
+
+  // A slam about to land: a grounded hero is hit, a hero high in a jump is not.
+  function slam(jumping) {
+    const s = battle('bronn', { levelIndex: 5 });
+    const t = s.enemies[0];
+    t.hp = t.maxHp * 0.5;
+    t.x = s.hero.x + 150;
+    if (jumping) {
+      press(s, 'jump');
+      run(s, 0.2);
+    }
+    t.state = 'windup';
+    t.attack = 'slam';
+    t.timer = 0.001;
+    return count(run(s, FRAME), 'hurt');
+  }
+  assert.equal(slam(false), 1);
+  assert.equal(slam(true), 0);
+
+  const c = battle('bronn', { levelIndex: 5 });
+  const t = c.enemies[0];
+  t.hp = t.maxHp * 0.3;
+  t.cd = 0;
+  t.x = 1400;
+  c.hero.x = 400;
+  c.hero.hp = c.hero.maxHp = 1e9;
+  let tele = false;
+  for (let i = 0; i < 60 && !tele; i++) tele = types(run(c, FRAME)).includes('telegraph');
+  assert.ok(tele);
+  assert.equal(t.attack, 'charge');
+  const xStart = t.x;
+  run(c, 1.6);
+  assert.ok(xStart - t.x > 250, `troll charged ${xStart - t.x} px`);
+});
+
+test("hero hp <= 0 -> 'lost'; hero and last enemy dying in the same step -> 'lost'", () => {
+  const b = battle('lirel');
+  b.hero.hp = 1;
+  const g = solo(b, 'goblin', b.hero.x + 45, false);
+  g.cd = 0;
+  const ev = run(b, 3);
+  assert.equal(b.status, 'lost');
+  assert.equal(count(ev, 'lose'), 1);
+  assert.ok(b.hero.hp <= 0);
+  const t = b.time;
+  run(b, 1);
+  assert.equal(b.time, t, 'a finished battle no longer advances');
+  assert.deepEqual(b.events, []);
+
+  // Last enemy of the last wave is about to land a lethal blow while the hero lands a lethal hit.
+  function finale(heroHp) {
+    const c = battle('bronn');
+    c.wave = c.waveCount;
+    const e = solo(c, 'goblin', c.hero.x + 45, false);
+    e.hp = 1;
+    e.state = 'windup';
+    e.attack = 'melee';
+    e.facing = -1;
+    e.timer = 0.001;
+    c.hero.hp = heroHp;
+    const out = press(c, 'attack');
+    return { c, e, out };
+  }
+  const { c, e, out } = finale(1);
+  assert.equal(e.state, 'dead');
+  assert.ok(c.hero.hp <= 0);
+  assert.equal(c.status, 'lost');
+  assert.ok(types(out).includes('lose'));
+  assert.ok(!types(out).includes('win'));
+  assert.equal(c.coinsEarned, 0);
+
+  const ok = finale(100);
+  assert.equal(ok.c.status, 'won', 'control: surviving hero wins');
+});
+
+test('deaths:3 makes enemy damage x0.7', () => {
+  function firstHit(deaths) {
+    const b = battle('lirel', { deaths });
+    const g = solo(b, 'goblin', b.hero.x + 45, false);
+    g.cd = 0;
+    const ev = run(b, 2);
+    assert.ok(count(ev, 'hurt') >= 1);
+    assert.equal(count(ev, 'hurt'), 1, 'exactly one blow lands in 2 s');
+    return b.hero.maxHp - b.hero.hp;
+  }
+  const d0 = firstHit(0);
+  const d3 = firstHit(3);
+  const d9 = firstHit(9);
+  assert.ok(d0 > 0);
+  assert.ok(close(d3, d0 * 0.7), `${d3} vs ${d0}`);
+  assert.ok(close(d9, d0 * 0.7), 'mercy floor is 0.7');
+});
+
+test('stepBattle(b, input, 5) behaves like dt 1/30 (no tunneling)', () => {
+  const a = battle('bronn');
+  const b = battle('bronn');
+  for (const x of [a, b]) {
+    const d = solo(x, 'goblin', x.hero.x + 100);
+    d.dummy = true;
+  }
+  for (let i = 0; i < 40; i++) {
+    const input = inp({ right: true, dash: i === 3 });
+    combat.stepBattle(a, input, 5);
+    combat.stepBattle(b, input, FRAME);
+  }
+  assert.deepEqual(a, b);
+  const d = a.enemies[0];
+  assert.ok(a.hero.x < d.x, 'hero is still in front of the enemy');
+  assert.ok(close(a.hero.x, d.x - TUNING.HERO_HALF_W - TUNING.ENEMY_BODY.goblin.hw));
+
+  const c = battle('lirel');
+  combat.stepBattle(c, inp({}), Infinity);
+  combat.stepBattle(c, inp({}), NaN);
+  combat.stepBattle(c, inp({}), -1);
+  assert.ok(c.time <= FRAME + 1e-12 && Number.isFinite(c.hero.x));
+});
+
+test('same seed + same input sequence -> deep-equal state (determinism)', () => {
+  function script(i) {
+    return inp({
+      left: i % 240 >= 150,
+      right: i % 240 < 150,
+      jump: i % 45 === 0,
+      attack: i % 9 === 0,
+      dash: i % 70 === 0,
+      special: i % 120 === 5,
+    });
+  }
+  function play(seed) {
+    const b = battle('merlon', { levelIndex: 3, seed });
+    for (let i = 0; i < 900; i++) combat.stepBattle(b, script(i), FRAME);
+    return b;
+  }
+  const realRandom = Math.random;
+  Math.random = () => {
+    throw new Error('combat must not use Math.random');
+  };
+  try {
+    const a = play(7);
+    const b = play(7);
+    assert.deepEqual(a, b);
+    assert.notDeepEqual(play(8), a, 'a different seed gives a different fight');
+  } finally {
+    Math.random = realRandom;
+  }
+});
