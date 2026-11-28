@@ -34,14 +34,14 @@
     SPECIAL_COOLDOWN: 8,
     ARROW_RAIN_OFFSET: 300,
     ARROW_RAIN_RADIUS: 160,
-    ARROW_RAIN_MULT: 2.5,
+    ARROW_RAIN_MULT: 1.54,
     FIREBALL_RADIUS: 120,
-    FIREBALL_MULT: 2.0,
+    FIREBALL_MULT: 2,
     FIREBALL_SPEED: 700,
     FIREBALL_RANGE: 700,
     SHIELD_CHARGE_DIST: 260,
     SHIELD_CHARGE_TIME: 0.3,
-    SHIELD_CHARGE_MULT: 1.5,
+    SHIELD_CHARGE_MULT: 2.59,
     SHIELD_CHARGE_KNOCKBACK: 520,
     PROJ_RADIUS: 8,
     PROJ_Y: 40, // projectiles fly at hero.y + PROJ_Y
@@ -53,7 +53,7 @@
       troll: { hw: 55, h: 140 },
     },
     ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160 }, // centre-to-centre
-    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.1 }, // the troll attacks back to back
+    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8 },
     ENEMY_COOLDOWN_JITTER: 0.4,
     ENEMY_SPEED_JITTER: 0.15, // each enemy walks at speed x(1 +- jitter)
     ENEMY_RECOVER: 0.35, // 'attack' state duration after the blow
@@ -66,17 +66,19 @@
     SPORE_RANGE: 650,
     SPORE_Y: 30,
     BOSS_KNOCKBACK_SCALE: 0.15,
+    BOSS_DAMAGE_TAKEN: [0.19, 0.15, 0.11], // boss armor: multiplier on all damage it takes, per phase
+    BOSS_ROAR_TIME: 1.5, // after each phase change the boss roars: no attacks, no damage taken
     BOSS_PHASES: [0.66, 0.33],
     BOSS_SPEED_PER_PHASE: 0.15,
     SLAM_RADIUS: 230,
-    SLAM_MULT: 2.3,
+    SLAM_MULT: 1.15,
     SLAM_WINDUP_MULT: 1.25,
     SLAM_CLEAR_Y: 30, // a hero higher than this dodges the slam
     SLAM_TRIGGER: 200,
     CHARGE_TRIGGER: 200,
     CHARGE_SPEED: 650,
     CHARGE_TIME: 0.7,
-    CHARGE_MULT: 3,
+    CHARGE_MULT: 2.81,
     CHARGE_HIT_H: 84, // the charging troll's hitbox height: a full jump clears it
   };
 
@@ -235,7 +237,10 @@
       speedMul: 1 + (rand(b) * 2 - 1) * TUNING.ENEMY_SPEED_JITTER,
       dummy: false,
     };
-    if (BOSSES.includes(type)) e.phase = 1;
+    if (BOSSES.includes(type)) {
+      e.phase = 1;
+      e.roarUntil = -1;
+    }
     b.enemies.push(e);
     return e;
   }
@@ -272,11 +277,14 @@
   // Hero damage is applied to hp now; the 'dead' transition happens at the end of the substep,
   // so an enemy struck down in the same substep its blow lands still lands it (simultaneous deaths).
   function hitEnemy(b, e, mult, knock, dir) {
+    const boss = e.phase !== undefined;
+    if (boss && b.time < e.roarUntil) return; // roaring: takes no damage
     let dmg = b.stats.baseDamage * mult;
     if (rand(b) < b.stats.critChance) dmg *= TUNING.CRIT_MULT;
+    if (boss) dmg *= TUNING.BOSS_DAMAGE_TAKEN[e.phase - 1];
     e.hp -= dmg;
     if (!e.dummy && knock) {
-      const scale = e.phase !== undefined ? TUNING.BOSS_KNOCKBACK_SCALE : 1;
+      const scale = boss ? TUNING.BOSS_KNOCKBACK_SCALE : 1;
       e.vx = dir * knock * scale;
     }
     emit(b, 'hit', e.x, body(e.type).h / 2);
@@ -532,7 +540,9 @@
     const dx = h.x - e.x;
     const dist = Math.abs(dx);
 
-    if (e.state === 'windup') {
+    if (e.phase !== undefined && b.time < e.roarUntil) {
+      // roaring: stands still, never attacks
+    } else if (e.state === 'windup') {
       e.timer -= dt; // no damage while winding up
       if (e.timer <= 0) {
         e.state = 'attack';
@@ -583,6 +593,10 @@
       }
       while (e.phase && e.phase <= TUNING.BOSS_PHASES.length && e.hp <= e.maxHp * TUNING.BOSS_PHASES[e.phase - 1]) {
         e.phase += 1;
+        // the roar cancels any attack in progress
+        e.roarUntil = b.time + TUNING.BOSS_ROAR_TIME;
+        e.state = 'idle';
+        e.attack = null;
         emit(b, 'phase', e.x, body(e.type).h);
       }
     }

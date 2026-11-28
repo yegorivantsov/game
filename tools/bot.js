@@ -10,6 +10,7 @@ const { TUNING } = combat;
 const REACTION_DELAY = 0.25;
 const MISPLAY_CHANCE = 0.15;
 const BEAT = 0.25; // a misplay lasts one beat
+const KITE_DIST = 140; // ranged heroes keep at least this far from the nearest enemy while the dash recharges
 const IDLE = Object.freeze({ left: false, right: false, jump: false, attack: false, dash: false, special: false });
 
 const ENEMY_BY_ID = Object.fromEntries(data.ENEMIES.map((e) => [e.id, e]));
@@ -87,9 +88,10 @@ function decide(b, m, rng) {
   if (s.ranged) {
     inRange = dist <= s.reach - 20;
     if (dist > s.reach - 60) move = dir;
-    else if (dist < 140) {
+    else if (dist < KITE_DIST && h.dashCd > REACTION_DELAY) {
+      // kite: while the dash is not ready, back off from a close enemy (unless cornered)
       const room = -dir > 0 ? TUNING.ARENA_W - h.x : h.x;
-      if (room > 150) move = -dir; // back off a little, unless cornered
+      if (room > 150) move = -dir;
     }
   } else {
     inRange = dist <= s.reach + hw - 8;

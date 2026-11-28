@@ -410,9 +410,9 @@ test('mushroom keeps its distance and fires projectiles; jumping dodges them', (
 const SPECIAL_TEST = "each hero's special damages enemies in its area, emits 'special', and a second press within 8 s does nothing";
 test(SPECIAL_TEST, () => {
   const cases = {
-    lirel: { mult: 2.5, inside: [300, 150, 450], outside: [600, 80], wait: 0.1 },
-    merlon: { mult: 2.0, inside: [250, 330], outside: [600], wait: 1.2 },
-    bronn: { mult: 1.5, inside: [100, 200], outside: [700], wait: 0.6 },
+    lirel: { mult: TUNING.ARROW_RAIN_MULT, inside: [300, 150, 450], outside: [600, 80], wait: 0.1 },
+    merlon: { mult: TUNING.FIREBALL_MULT, inside: [250, 330], outside: [600], wait: 1.2 },
+    bronn: { mult: TUNING.SHIELD_CHARGE_MULT, inside: [100, 200], outside: [700], wait: 0.6 },
   };
   for (const [heroId, c] of Object.entries(cases)) {
     const b = battle(heroId);
@@ -524,6 +524,71 @@ test("boss emits 'phase' exactly once at <=66% and once at <=33% hp", () => {
   c.enemies[0].hp = c.enemies[0].maxHp * 0.2; // one huge hit crosses both thresholds
   assert.equal(count(run(c, 1), 'phase'), 2);
   assert.equal(c.enemies[0].phase, 3);
+});
+
+// One sword swing from bronn (no stones: no crits) against a dummy at a fixed spot; returns the damage dealt.
+function swingAt(b, e) {
+  e.x = b.hero.x + 70;
+  e.hp = e.maxHp = 1e6;
+  b.hero.facing = 1;
+  b.hero.attackCd = 0;
+  b.hero.comboUntil = -1;
+  press(b, 'attack');
+  return e.maxHp - e.hp;
+}
+
+test('boss takes reduced damage (per phase) vs a goblin-equivalent hit', () => {
+  const g = battle('bronn', { levelIndex: 5 });
+  const goblinHit = swingAt(g, solo(g, 'goblin', g.hero.x + 70));
+  assert.ok(close(goblinHit, g.stats.baseDamage));
+  for (let phase = 1; phase <= 3; phase++) {
+    const b = battle('bronn', { levelIndex: 5 });
+    const boss = b.enemies[0];
+    boss.dummy = true;
+    boss.phase = phase;
+    const dmg = swingAt(b, boss);
+    const mult = TUNING.BOSS_DAMAGE_TAKEN[phase - 1];
+    assert.ok(mult > 0 && mult < 1, `phase ${phase} multiplier ${mult}`);
+    assert.ok(close(dmg, goblinHit * mult), `phase ${phase}: boss took ${dmg}, goblin ${goblinHit}`);
+  }
+});
+
+test('boss damage multiplier does not affect normal enemies', () => {
+  for (const type of ['goblin', 'wolf', 'mushroom']) {
+    const b = battle('bronn', { levelIndex: 5 });
+    assert.ok(close(swingAt(b, solo(b, type, b.hero.x + 70)), b.stats.baseDamage), type);
+  }
+});
+
+test('boss roars at each phase change: no damage taken and no attacks for BOSS_ROAR_TIME', () => {
+  assert.ok(TUNING.BOSS_ROAR_TIME >= 1 && TUNING.BOSS_ROAR_TIME <= 2);
+  const b = battle('bronn', { levelIndex: 5 });
+  b.hero.hp = b.hero.maxHp = 1e9;
+  const boss = b.enemies[0];
+  boss.x = b.hero.x + 100;
+  boss.cd = 0;
+  boss.hp = boss.maxHp * 0.66;
+  const ev = run(b, FRAME);
+  assert.equal(count(ev, 'phase'), 1);
+  const hpAtRoar = boss.hp;
+  const roarEnd = b.time - FRAME + TUNING.BOSS_ROAR_TIME;
+  const during = [];
+  while (b.time < roarEnd - 2 * FRAME) {
+    b.hero.attackCd = 0;
+    during.push(...press(b, 'attack'));
+    boss.x = b.hero.x + 100;
+  }
+  assert.equal(boss.hp, hpAtRoar, 'no damage during the roar');
+  assert.equal(count(during, 'telegraph'), 0, 'no attack during the roar');
+  assert.equal(count(during, 'hurt'), 0);
+  assert.equal(count(during, 'phase'), 0);
+  run(b, 3 * FRAME);
+  b.hero.attackCd = 0;
+  boss.x = b.hero.x + 100;
+  press(b, 'attack');
+  assert.ok(boss.hp < hpAtRoar, 'takes damage again after the roar');
+  const after = run(b, 3);
+  assert.ok(count(after, 'telegraph') >= 1, 'attacks again after the roar');
 });
 
 test('troll slams in phase 2 (jumping avoids it) and charges in phase 3', () => {
