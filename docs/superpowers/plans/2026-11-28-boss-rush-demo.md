@@ -75,7 +75,7 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
 - Create: `package.json`, `js/data.js`, `js/rules.js`, `tests/rules.test.js`
 
 **Interfaces:**
-- Produces `SH.data`: `RARITIES: {id:string,name:string,mult:number,weight:number,color:string}[]` (8, ordered); `HEROES: {id,name,cls:'light'|'medium'|'heavy',hp,speed,armor,ownWeapon:'sword'|'bow'|'staff',special:'arrowRain'|'fireball'|'shieldCharge',colors:{body,head,cape}}[]` (lirel light/bow, merlon medium/staff, bronn heavy/sword); `WEAPONS: {type,name,baseDamage,reach,ranged:boolean}[]` (sword, bow, staff); `STONE_STATS: {stat:'damage'|'crit'|'health'|'speed',base:number}[]`; `ENEMIES: {id,name,hp,damage,speed,windup,ranged?:boolean}[]` (goblin, wolf, mushroom, troll boss); `LEVELS: {world:1,index:1|2|3|4|5,waves:{enemy:string,count:number}[][],boss?:string}[]`; `ECONOMY` constants (below).
+- Produces `SH.data`: `RARITIES: {id:string,name:string,mult:number,weight:number,color:string}[]` (8, ordered); `HEROES: {id,name,cls:'light'|'medium'|'heavy',hp,speed,armor,ownWeapon:'sword'|'bow'|'staff',special:'arrowRain'|'fireball'|'shieldCharge',colors:{body,head,cape}}[]` (lirel light/bow, merlon medium/staff, bronn heavy/sword); `WEAPONS: {type,name,baseDamage,reach,ranged:boolean}[]` (sword, bow, staff); `STONE_STATS: {stat:'damage'|'crit'|'health'|'speed',base:number}[]` — an array looked up with `.find(s => s.stat === stat)`; bases `damage 0.10, crit 0.05, health 0.10, speed 0.05` (each is multiplied by the stone's rarity mult); `ENEMIES: {id,name,hp,damage,speed,windup,ranged?:boolean}[]` (goblin, wolf, mushroom, troll boss); `LEVELS: {world:1,index:1|2|3|4|5,waves:{enemy:string,count:number}[][],boss?:string}[]`; `ECONOMY = {CHEST_PRICE:120, MAX_LEVEL:10, HERO_LEVEL_SCALE:0.08, PITY_THRESHOLD:10, PITY_MIN_RARITY:4, BOSS_MIN_RARITY:2, MERCY_STEP:0.1, MERCY_FLOOR:0.7, ENEMY_LEVEL_GROWTH:1.25, WORLD2_MULT:2.2, BOSS_COIN_MULT:3}`; all rules read these constants instead of repeating the numbers.
 - Produces `SH.rules`:
   - `rarityMult(r:number):number`
   - `socketCount(r:number):number` — rarity 0-1 -> 1, 2-3 -> 2, 4-5 -> 3, 6-7 -> 4
@@ -84,7 +84,7 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
   - `enemyStats(def, levelIndex:number, world:number):{hp:number,damage:number}`
   - `mercyMultiplier(deaths:number):number`
   - `rollChest(rng:()=>number, pity:number, minRarity?:number):{rarity:number,pity:number}`
-  - `upgradeCost(level:number, kind:'hero'|'weapon'):number` = `round((kind==='hero'?30:25) * 1.35^level)`; `MAX_LEVEL = 10`
+  - `upgradeCost(level:number, kind:'hero'|'weapon'):number` = `round((kind==='hero'?30:25) * 1.35^level)`; `MAX_LEVEL = 10` (exported from `SH.rules`, equal to `ECONOMY.MAX_LEVEL`)
   - `levelCoins(levelIndex:number, world:number):number` = `round(40 * 1.25^(index-1) * (world===2?2.2:1) * (index===5?3:1))` (round once, after all factors)
 
 - [ ] **Step 1: Write failing tests** in `tests/rules.test.js` (`node:test`, `node:assert/strict`), one test each:
@@ -97,8 +97,8 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
   - `rollChest`: `rng=()=>0` -> rarity 0; `()=>0.99999` -> 7; `minRarity=2` with `()=>0` -> 2; `pity=10` with `()=>0` -> rarity >= 4 and returned `pity===0`; `pity=3` with `()=>0` -> `pity===4`; any roll with rarity >= 4 returns `pity===0`.
   - `chest distribution`: 100k rolls with a seeded LCG (`mulberry32`) put 54-56% in Normal.
   - `upgradeCost(0,'hero')===30`, `upgradeCost(1,'weapon')===34`; `levelCoins(1,1)===40`, `levelCoins(5,1)===293`.
-- [ ] **Step 2: Run** `node --test tests/` — expect FAIL (modules missing).
-- [ ] **Step 3: Implement** `package.json` (`"scripts": {"test": "node --test tests/", "sim": "node tools/sim.js", "e2e": "node tests/e2e/smoke.js"}`), `js/data.js`, `js/rules.js` to the signatures above. Hero/enemy base numbers are placeholders that Task 5 tunes (start: hp 100/80/160, enemy goblin hp 30 dmg 8, wolf hp 22 dmg 10 fast, mushroom hp 26 dmg 9 ranged, troll hp 180 dmg 20). LEVELS: L1 one wave x3 goblins ... L4 three waves mixed, L5 boss troll; each of L1-L4 has 3 waves.
+- [ ] **Step 2: Run** `node --test "tests/*.test.js"` — expect FAIL (modules missing).
+- [ ] **Step 3: Implement** `package.json` (`"scripts": {"test": "node --test \"tests/*.test.js\"", "sim": "node tools/sim.js", "e2e": "node tests/e2e/smoke.js"}`), `js/data.js`, `js/rules.js` to the signatures above. Hero/enemy base numbers are placeholders that Task 5 tunes (start: hp 100/80/160, enemy goblin hp 30 dmg 8, wolf hp 22 dmg 10 fast, mushroom hp 26 dmg 9 ranged, troll hp 180 dmg 20). LEVELS: L1-L4 each have exactly 3 waves (L1 goblins only, L2 adds wolves, L3 adds mushrooms, L4 a mix with more of each), L5 has no waves and `boss:'troll'`.
 - [ ] **Step 4: Run** `npm test` — expect all PASS.
 - [ ] **Step 5: Commit** `git add -A && git commit -m "feat: data tables and rules"`
 
@@ -130,6 +130,8 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
   - `openChest(save, rng, minRarity?)` -> item: weapon 40% / stone 45% / skin 15%, with fresh `uid` from `nextUid`.
   - `recordDeath(save, levelIndex)`.
   - `equipSkin(save, uid|null)`, `selectHero(save, id)`.
+  - `battleLoadout(save):{heroId:string, heroLevel:number, weapon:{type:string,rarity:number,level:number,stones:{stat:string,rarity:number}[]}, skinRarity:number|null}` — resolves `selectedHero`, `equippedWeapon` and socketed stone uids into the shape `createBattle` takes.
+  - Item shape returned by `openChest`/`buyChest`: `{kind:'weapon', uid,type,rarity,level:0,stones:[]}` | `{kind:'stone', uid,stat,rarity}` | `{kind:'skin', uid,rarity}`; the item is also appended to `save.weapons` / `save.stones` / `save.skins`. A stone is "socketed" when its uid is in some weapon's `stones`; it stays in `save.stones`, and inventory = `save.stones` not socketed.
 
 - [ ] **Step 1: Failing tests**: `upgradeHero spends coins and raises level`; `upgrade with too few coins -> {ok:false,reason:'coins'} and save deep-equals before`; `upgrade at level 10 -> reason 'max'`; `coins never negative after any refused action`; `socketStone fills up to socketCount then refuses with 'sockets'`; `unsocket returns stone to inventory`; `buyChest costs 120, adds item, refuses at 119 coins`; `pity counter increments over 10 non-Epic chests and the 11th is Epic+` (use `rng=()=>0`); `boss reward chest is >= Rare`; `grantLevelReward(save,5,...)` adds 293 coins, raises highestLevel only when higher; `recordDeath` increments, win clears.
 - [ ] **Step 2: Run** — FAIL.
@@ -148,7 +150,7 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
   - `stepBattle(b:Battle, input:Input, dt:number):void` — clamps `dt` to `1/30`; fixed internal substeps.
   - `Input = {left,right,jump,attack,dash,special:boolean}` (`jump/attack/dash/special` are "pressed this step").
   - `Battle = {status:'running'|'won'|'lost', time, hero:{x,y,vx,vy,hp,maxHp,facing:1|-1,invulnUntil,dashCd,specialCd,combo:0|1|2}, enemies:{id,type,x,y,hp,maxHp,state:'idle'|'windup'|'attack'|'dead',phase?:1|2|3}[], projectiles:[], wave:number, coinsEarned:number, events:{type:'hit'|'hurt'|'dash'|'special'|'telegraph'|'enemyDead'|'phase'|'win'|'lose',x:number,y:number}[]}`; `events` is cleared at the start of every `stepBattle`. Arena width 1600, ground y 0.
-- Specials: `arrowRain` (area damage 2.5x at 300 px ahead, radius 160), `fireball` (projectile, area radius 120, 2.0x), `shieldCharge` (dash 260 px, 1.5x damage, knockback). Special cooldown 8 s. Combo multipliers `[1, 1, 1.5]`, combo window 0.6 s. A hero hitting with its `ownWeapon` type deals x1.15.
+- Specials: `arrowRain` (area damage 2.5x at 300 px ahead, radius 160), `fireball` (projectile, area radius 120, 2.0x), `shieldCharge` (dash 260 px, 1.5x damage, knockback). Special cooldown 8 s. Hero level scales max HP and damage by `1 + HERO_LEVEL_SCALE * heroLevel`. Stone stats: `damage` -> the `stoneBonus` argument of `attackDamage`; `crit` -> crit chance (hit deals x2); `health` -> max HP x(1+bonus); `speed` -> move speed x(1+bonus). Ranged weapons (`bow`, `staff`) fire a projectile on attack; melee (`sword`) hits within `reach`. Combo multipliers `[1, 1, 1.5]`, combo window 0.6 s. A hero hitting with its `ownWeapon` type deals x1.15.
 
 - [ ] **Step 1: Failing tests** (use a fixed `seed`, a goblin dummy placed at a known x):
   - `holding right for 1 s moves hero speed*1 px and stops at arena bounds`.
@@ -186,7 +188,7 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
 
 ### Task 6: Art, parallax, effects
 
-**Files:** Create `js/art.js`, `tests/art.test.js`; create `index.html` (canvas 1280x720, script tags in order: data, rules, economy, save, combat, art, audio, ui, main)
+**Files:** Create `js/art.js`, `tests/art.test.js`; create `index.html` (canvas 1280x720; script tags in this order, listing only files that exist so far: data, rules, economy, save, combat, art — Tasks 7 and 8 append `audio`, then `ui`, `input`, `main` before `</body>`)
 
 **Interfaces:**
 - Consumes: `Battle` (Task 4), `SH.data`.
@@ -206,7 +208,7 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
 
 ### Task 7: Audio
 
-**Files:** Create `js/audio.js`, `tests/audio.test.js`
+**Files:** Create `js/audio.js`, `tests/audio.test.js`; modify `index.html` (add the `js/audio.js` script tag after `art.js`)
 
 **Interfaces:**
 - Produces `SH.audio`: `createAudio(makeContext:()=>AudioContext|null):{unlock():void, sfx(type:string):void, music(track:'menu'|'battle'|'boss'|null):void, setMuted(m:boolean):void, muted:boolean, handleEvents(events:Battle['events']):void}`.
@@ -221,17 +223,17 @@ Inside Node, a file that needs another module uses `const x = (typeof require !=
 
 ### Task 8: Screens, input, main loop
 
-**Files:** Create `js/ui.js`, `js/main.js`, `tests/input.test.js`
+**Files:** Create `js/ui.js`, `js/input.js`, `js/main.js`, `tests/input.test.js`; modify `index.html` (script tags `ui.js`, `input.js`, `main.js` after `audio.js`)
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces `SH.input` (in `js/main.js`, pure): `inputFromKeys(down:Set<string>, pressed:Set<string>):Input` mapping `event.code` values from Global Constraints (`ArrowLeft/KeyA`, `ArrowRight/KeyD`, `Space`, `KeyJ`, `KeyK`, `KeyL`); `left && right` held together -> neither.
+- Produces `SH.input` (in `js/input.js`, pure, loadable in Node): `inputFromKeys(down:Set<string>, pressed:Set<string>):Input` mapping `event.code` values from Global Constraints (`ArrowLeft/KeyA`, `ArrowRight/KeyD`, `Space`, `KeyJ`, `KeyK`, `KeyL`); `left && right` held together -> neither.
 - Screens (state machine in `main.js`): `title/hero select` -> `hub` (level map showing 5 levels with locked ones greyed, hero upgrade, weapon upgrade, stone socketing, inventory incl. skins, shop with the 120-coin chest) -> `battle` -> `result` (win: coins + chest opening animation with rarity color burst, `Next level`; loss: `Try again`, same level). All screens work with keyboard (arrows/Enter/Esc) and mouse clicks.
 - Loop: `requestAnimationFrame`, fixed step 1/60 accumulator, frame `dt` clamped to 1/30; `visibilitychange`/`blur` pauses and clears held keys; `Esc` pauses in battle; save is written after every economy action and every result.
 
 - [ ] **Step 1: Failing tests** `tests/input.test.js`: `KeyA and ArrowLeft both -> left`; `left+right together -> neither`; `pressed Space -> jump true while merely held Space -> jump false`; `unmapped codes ignored`; `Cyrillic layout`: sending `code:'KeyJ'` with `key:'о'` still attacks (the function receives codes only).
 - [ ] **Step 2: Run** — FAIL.
-- [ ] **Step 3: Implement** `js/ui.js`, `js/main.js`; screens draw on the same canvas (no DOM), using `SH.art.drawBackdrop`; call `audio.unlock()` on the first `keydown`/`pointerdown`; `KeyM` toggles mute and persists `save.muted`.
+- [ ] **Step 3: Implement** `js/ui.js`, `js/input.js`, `js/main.js`; screens draw on the same canvas (no DOM), using `SH.art.drawBackdrop`; call `audio.unlock()` on the first `keydown`/`pointerdown`; `KeyM` toggles mute and persists `save.muted`.
 - [ ] **Step 4: Run** `npm test` — PASS.
 - [ ] **Step 5: Commit** `feat: screens, input and game loop`
 
