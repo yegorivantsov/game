@@ -82,25 +82,30 @@
 
   const BOSSES = LEVELS.filter((l) => l.boss).map((l) => l.boss);
 
+  // One mulberry32 step: takes the 32-bit state, returns the value in [0, 1) and the next state.
+  function mulberryNext(state) {
+    const next = (state + 0x6d2b79f5) >>> 0;
+    let t = next;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return { value: ((t ^ (t >>> 14)) >>> 0) / 4294967296, state: next };
+  }
+
   function mulberry32(seed) {
     let a = seed >>> 0;
     return function () {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      const r = mulberryNext(a);
+      a = r.state;
+      return r.value;
     };
   }
 
-  // The same generator, with its state kept as a plain number in the battle so the battle stays cloneable
+  // The battle's generator keeps its state as a plain number (b.rng) so the battle stays cloneable
   // and two battles can be compared with deepEqual.
   function rand(b) {
-    b.rng = (b.rng + 0x6d2b79f5) >>> 0;
-    let t = b.rng;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const r = mulberryNext(b.rng);
+    b.rng = r.state;
+    return r.value;
   }
 
   function clamp(v, lo, hi) {
@@ -111,27 +116,40 @@
     b.events.push({ type, x, y });
   }
 
+  // Per-enemy TUNING entry; an enemy id missing from a table is a data error, never a silent goblin.
+  function tuned(table, type) {
+    const v = TUNING[table][type];
+    if (v === undefined) throw new Error(`combat: no TUNING.${table} entry for enemy '${type}'`);
+    return v;
+  }
+
   function body(type) {
-    return TUNING.ENEMY_BODY[type] || TUNING.ENEMY_BODY.goblin;
+    return tuned('ENEMY_BODY', type);
   }
 
   function enemyDef(type) {
-    return ENEMIES.find((e) => e.id === type);
+    const def = ENEMIES.find((e) => e.id === type);
+    if (!def) throw new Error(`combat: unknown enemy '${type}'`);
+    return def;
   }
 
   function levelWaves(levelIndex) {
-    const level = LEVELS.find((l) => l.index === levelIndex) || LEVELS[0];
+    const level = LEVELS.find((l) => l.index === levelIndex);
+    if (!level) throw new Error(`combat: unknown levelIndex ${levelIndex}`);
     return level.boss ? [[{ enemy: level.boss, count: 1 }]] : level.waves;
   }
 
   function createBattle(opts) {
-    const hero = HEROES.find((h) => h.id === opts.heroId) || HEROES[0];
+    const hero = HEROES.find((h) => h.id === opts.heroId);
+    if (!hero) throw new Error(`combat: unknown heroId '${opts.heroId}'`);
     const w = opts.weapon || { type: hero.ownWeapon, rarity: 0, level: 0, stones: [] };
-    const wdef = WEAPONS.find((x) => x.type === w.type) || WEAPONS[0];
+    const wdef = WEAPONS.find((x) => x.type === w.type);
+    if (!wdef) throw new Error(`combat: unknown weapon type '${w.type}'`);
     const stones = w.stones || [];
     const heroLevel = opts.heroLevel || 0;
     const levelMult = 1 + ECONOMY.HERO_LEVEL_SCALE * heroLevel;
-    const levelIndex = opts.levelIndex || 1;
+    const levelIndex = opts.levelIndex === undefined ? 1 : opts.levelIndex;
+    levelWaves(levelIndex); // throws for an unknown level before anything is built
     const world = opts.world || 1;
     const deaths = opts.deaths || 0;
     const maxHp = hero.hp * levelMult * (1 + rules.stoneBonus(stones, 'health'));
@@ -196,6 +214,8 @@
 
   function spawnEnemy(b, type, x) {
     const def = enemyDef(type);
+    // fail at spawn, not mid-fight, if this enemy is missing from any per-enemy TUNING table
+    for (const table of ['ENEMY_BODY', 'ENEMY_REACH', 'ENEMY_COOLDOWN']) tuned(table, type);
     const s = rules.enemyStats(def, b.levelIndex, b.world);
     const e = {
       id: b.nextId++,
@@ -453,7 +473,7 @@
   }
 
   function chooseAttack(b, e, def, dist) {
-    const reach = TUNING.ENEMY_REACH[e.type] || TUNING.ENEMY_REACH.goblin;
+    const reach = tuned('ENEMY_REACH', e.type);
     if (def.ranged) {
       if (dist <= reach) startAttack(b, e, 'spore', def.windup);
       return;
@@ -478,7 +498,7 @@
     const h = b.hero;
     const bd = body(e.type);
     if (e.attack === 'melee') {
-      const reach = TUNING.ENEMY_REACH[e.type] || TUNING.ENEMY_REACH.goblin;
+      const reach = tuned('ENEMY_REACH', e.type);
       const front = (h.x - e.x) * e.facing;
       if (front >= -TUNING.HERO_HALF_W && front <= reach && h.y < bd.h) hurtHero(b, e.damage, e.x);
     } else if (e.attack === 'slam') {
@@ -530,7 +550,7 @@
       if (e.timer <= 0) {
         e.state = 'idle';
         e.attack = null;
-        const base = TUNING.ENEMY_COOLDOWN[e.type] || 1.2;
+        const base = tuned('ENEMY_COOLDOWN', e.type);
         e.cd = base + rand(b) * TUNING.ENEMY_COOLDOWN_JITTER;
       }
     } else {
@@ -541,7 +561,7 @@
         if (dist > TUNING.RANGED_KEEP + TUNING.RANGED_BAND) move = e.facing;
         else if (dist < TUNING.RANGED_KEEP - TUNING.RANGED_BAND) move = -e.facing;
       } else {
-        const reach = TUNING.ENEMY_REACH[e.type] || TUNING.ENEMY_REACH.goblin;
+        const reach = tuned('ENEMY_REACH', e.type);
         if (dist > Math.max(reach * 0.75, bd.hw + TUNING.HERO_HALF_W)) move = e.facing;
       }
       e.x += move * speed * dt;
@@ -617,6 +637,6 @@
     for (let i = 0; i < n && b.status === 'running'; i++) substep(b, inp, h, i === 0);
   }
 
-  SH.combat = { TUNING, mulberry32, createBattle, stepBattle, spawnEnemy };
+  SH.combat = { TUNING, mulberry32, mulberryNext, createBattle, stepBattle, spawnEnemy };
   if (typeof module !== 'undefined') module.exports = SH.combat;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

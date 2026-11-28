@@ -97,6 +97,59 @@ test('createBattle builds a running battle with the hero on the ground and wave 
   }
 });
 
+test('createBattle throws for an unknown heroId', () => {
+  assert.throws(() => battle('lirel', { heroId: 'nobody' }), /unknown heroId 'nobody'/);
+});
+
+test('createBattle throws for an unknown levelIndex', () => {
+  assert.throws(() => battle('lirel', { levelIndex: 99 }), /unknown levelIndex 99/);
+  assert.throws(() => battle('lirel', { levelIndex: 0 }), /unknown levelIndex 0/);
+});
+
+test('createBattle throws for an unknown weapon type', () => {
+  const weapon = { type: 'axe', rarity: 0, level: 0, stones: [] };
+  assert.throws(() => battle('lirel', { weapon }), /unknown weapon type 'axe'/);
+});
+
+test('spawning an enemy missing from a per-enemy TUNING table throws instead of using goblin values', () => {
+  const b = battle('lirel');
+  assert.throws(() => combat.spawnEnemy(b, 'dragon', 800), /unknown enemy 'dragon'/);
+  for (const table of ['ENEMY_BODY', 'ENEMY_REACH', 'ENEMY_COOLDOWN']) {
+    const saved = TUNING[table].wolf;
+    delete TUNING[table].wolf;
+    try {
+      assert.throws(() => combat.spawnEnemy(b, 'wolf', 800), new RegExp(`TUNING.${table} entry for enemy 'wolf'`));
+    } finally {
+      TUNING[table].wolf = saved;
+    }
+  }
+  assert.equal(combat.spawnEnemy(b, 'wolf', 800).type, 'wolf', 'restored tables work again');
+});
+
+test('mulberry32 and mulberryNext share one algorithm matching the reference mulberry32', () => {
+  // reference implementation (same as tests/rules.test.js)
+  function reference(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const ref = reference(42);
+  const gen = combat.mulberry32(42);
+  let state = 42;
+  for (let i = 0; i < 100; i++) {
+    const want = ref();
+    const r = combat.mulberryNext(state);
+    state = r.state;
+    assert.equal(r.value, want);
+    assert.equal(gen(), want);
+  }
+});
+
 test('holding right for 1 s moves hero speed*1 px and stops at arena bounds', () => {
   const b = battle('lirel');
   solo(b, 'goblin', 60); // behind the hero, out of the way
