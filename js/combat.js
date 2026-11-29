@@ -51,9 +51,12 @@
       wolf: { hw: 28, h: 45 },
       mushroom: { hw: 22, h: 55 },
       troll: { hw: 55, h: 140 },
+      skeleton: { hw: 24, h: 66 },
+      imp: { hw: 18, h: 60 },
+      bat: { hw: 24, h: 78 }, // hovers (art), but its box covers the drawn bat and reaches the ground: swords hit it
     },
-    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160 }, // centre-to-centre
-    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8 },
+    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160, skeleton: 92, imp: 450, bat: 70 }, // centre-to-centre
+    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8, skeleton: 1.3, imp: 2.0, bat: 1.0 },
     ENEMY_COOLDOWN_JITTER: 0.4,
     ENEMY_SPEED_JITTER: 0.15, // each enemy walks at speed x(1 +- jitter)
     ENEMY_RECOVER: 0.35, // 'attack' state duration after the blow
@@ -62,9 +65,10 @@
     WAVE_DELAY: 1.0,
     RANGED_KEEP: 350,
     RANGED_BAND: 40,
-    SPORE_SPEED: 380,
-    SPORE_RANGE: 650,
-    SPORE_Y: 30,
+    // a ranged enemy's attack name is its projectile kind
+    ENEMY_SHOT: { spore: { speed: 380, range: 650, y: 30 }, ember: { speed: 460, range: 650, y: 34 } },
+    BLINK_TRIGGER: 160, // an imp this close to the hero blinks away ...
+    BLINK_COOLDOWN: 3, // ... at most this often
     BOSS_KNOCKBACK_SCALE: 0.15,
     BOSS_DAMAGE_TAKEN: [0.19, 0.15, 0.11], // boss armor: multiplier on all damage it takes, per phase
     BOSS_ROAR_TIME: 1.5, // after each phase change the boss roars: no attacks, no damage taken
@@ -234,6 +238,7 @@
       attack: null,
       hitDone: false,
       speedMul: 1 + (rand(b) * 2 - 1) * TUNING.ENEMY_SPEED_JITTER,
+      blinkUntil: 0,
       dummy: false,
     };
     if (def.role === 'boss') {
@@ -483,7 +488,7 @@
   function chooseAttack(b, e, def, dist) {
     const reach = tuned('ENEMY_REACH', e.type);
     if (def.ranged) {
-      if (dist <= reach) startAttack(b, e, 'spore', def.windup);
+      if (dist <= reach) startAttack(b, e, def.attacks[0], def.windup);
       return;
     }
     if (!e.phase) {
@@ -513,21 +518,34 @@
       if (Math.abs(h.x - e.x) <= TUNING.SLAM_RADIUS && h.y <= TUNING.SLAM_CLEAR_Y) {
         hurtHero(b, e.damage * TUNING.SLAM_MULT, e.x);
       }
-    } else if (e.attack === 'spore') {
+    } else if (TUNING.ENEMY_SHOT[e.attack]) {
+      const shot = TUNING.ENEMY_SHOT[e.attack];
       b.projectiles.push({
         id: b.nextId++,
         owner: 'enemy',
-        kind: 'spore',
+        kind: e.attack,
         x: e.x + e.facing * bd.hw,
-        y: TUNING.SPORE_Y,
-        vx: e.facing * TUNING.SPORE_SPEED,
+        y: shot.y,
+        vx: e.facing * shot.speed,
         mult: 1,
         radius: 0,
-        range: TUNING.SPORE_RANGE,
+        range: shot.range,
         traveled: 0,
         damage: e.damage,
       });
     }
+  }
+
+  // An imp whose hero came too close teleports RANGED_KEEP away from him, on the side with more room.
+  function blink(b, e) {
+    const hw = body(e.type).hw;
+    const h = b.hero;
+    const side = TUNING.ARENA_W - h.x >= h.x ? 1 : -1;
+    const toX = clamp(h.x + side * TUNING.RANGED_KEEP, hw, TUNING.ARENA_W - hw);
+    b.events.push({ type: 'blink', x: toX, y: 0, fromX: e.x });
+    e.x = toX;
+    e.vx = 0;
+    e.blinkUntil = b.time + TUNING.BLINK_COOLDOWN;
   }
 
   function updateEnemy(b, e, dt) {
@@ -564,6 +582,7 @@
         e.cd = base + rand(b) * TUNING.ENEMY_COOLDOWN_JITTER;
       }
     } else {
+      if (def.blink && dist < TUNING.BLINK_TRIGGER && b.time >= e.blinkUntil) return blink(b, e);
       e.facing = dx >= 0 ? 1 : -1;
       const speed = def.speed * e.speedMul * (1 + TUNING.BOSS_SPEED_PER_PHASE * ((e.phase || 1) - 1));
       let move = 0;

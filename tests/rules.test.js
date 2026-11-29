@@ -195,5 +195,8 @@ test('world 1 levels are exactly the old levels; world 6 stage 3 swaps one melee
   assert.ok(extra);
   assert.equal(w6[0].count, w1[0].count - 1);
   assert.deepEqual(w6[w6.length - 1], { enemy: extra, count: 1 });
-  assert.deepEqual(w6.slice(1, -1), w1.slice(1));
+  // the same counts, filled with world 6's roster slots (skeleton / bat / mushroom) instead of goblin / wolf / mushroom
+  const roster = data.WORLDS[5].roster;
+  const slotOf = { goblin: roster.melee, wolf: roster.fast, mushroom: roster.ranged };
+  assert.deepEqual(w6.slice(1, -1), w1.slice(1).map((grp) => ({ enemy: slotOf[grp.enemy], count: grp.count })));
 });

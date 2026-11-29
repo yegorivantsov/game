@@ -1,0 +1,139 @@
+'use strict';
+// Sprites for the archetypes added after the demo (skeleton, imp, bat), the ember projectile and the blink effect.
+// js/art.js merges these tables into its own. Every enemy sprite is `(P, e, a)`: P is the hand-drawn pen (colour hue and
+// red telegraph tint already handled by draw.pen), e the enemy, a = {wind 0..1 (winding up), strike 1..0 (recovering),
+// walk, ph (walk phase), roar}. The origin is the enemy's feet, facing +x, up is -y. Draws only through P.ctx.
+(function (root) {
+  const SH = (root.SH = root.SH || {});
+  const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
+  const { INK, hash, jit, lerp, ell, shape, limb, lowerLimb, glow } = draw;
+
+  const swing = (a, s) => (a.walk ? Math.sin(a.ph + (s > 0 ? 0 : Math.PI)) * 8 : 0);
+
+  const ENEMY_ART = {
+    // Bone-white, with a round shield and a long rusty blade: slow, sturdy, reaches further than a goblin.
+    skeleton(P, e, a) {
+      const bone = '#e8e2cc';
+      const dark = '#9a9278';
+      for (const s of [-1, 1]) lowerLimb(P, s * 6, -26, s * 7 + swing(a, s), -2, 5, bone);
+      ell(P, 0, -27, 10, 5, dark); // pelvis
+      limb(P, -2, -34, 10, -34, 4, bone); // arm holding the shield
+      ell(P, 0, -42, 12, 15, bone); // ribcage
+      for (const y of [-36, -42, -48]) limb(P, -8, y, 8, y, 1.5, dark);
+      ell(P, 13, -35, 8, 11, '#7a5230'); // shield
+      ell(P, 13, -35, 3, 3, '#c9b690');
+      const hx = lerp(26, -2, a.wind) + a.strike * 20;
+      const hy = lerp(-38, -80, a.wind) + a.strike * 14;
+      ell(P, 4 - a.wind * 3, -64, 12, 11, '#f0ead6'); // skull
+      ell(P, 9, -65, 3.5, 4, INK);
+      ell(P, 0, -65, 3.5, 4, INK);
+      ell(P, 10, -65, 1.4, 1.4, '#9affc8');
+      ell(P, 1, -65, 1.4, 1.4, '#9affc8');
+      shape(P, [[2, -56], [14, -56], [12, -51], [4, -51]], '#e0d8bc', true); // jaw
+      limb(P, 6, -48, hx, hy, 4, bone);
+      P.ctx.save();
+      P.ctx.translate(hx, hy);
+      P.ctx.rotate(lerp(-0.4, 1.0, a.strike) - a.wind * 1.2);
+      shape(P, [[-3, -2], [-3, 2], [2, 2], [2, -2]], '#6b4528', true);
+      shape(P, [[2, -7], [5, -7], [5, 7], [2, 7]], '#8a8478', true); // guard
+      shape(P, [[5, -4], [46, -3], [58, 0], [46, 3], [5, 4]], '#dfe5ee', true); // long blade
+      P.ctx.restore();
+    },
+    // A small grey-violet devil that carries an ember; the ember swells while it winds up and flies when it strikes.
+    imp(P, e, a) {
+      const skin = '#7a64a8';
+      const hop = a.walk ? Math.abs(Math.sin(a.ph)) * 3 : 0;
+      P.ctx.translate(0, -hop);
+      shape(P, [[-4, -34], [-24 - a.wind * 6, -62 - a.wind * 8], [-14, -42], [-32, -48], [-12, -30]], '#5a4480', true); // wing
+      limb(P, -8, -12, -24, -18, 3, skin); // tail
+      shape(P, [[-22, -26], [-38, -24], [-24, -12]], '#7a6a98', true);
+      for (const s of [-1, 1]) lowerLimb(P, s * 5, -12, s * 6 + swing(a, s) * 0.6, -1, 6, skin);
+      ell(P, 0, -22, 11, 13, skin);
+      ell(P, 3, -19, 6, 8, '#a08ac8');
+      ell(P, 2, -42, 11, 10, skin);
+      shape(P, [[-5, -48], [-9, -63], [2, -50]], '#e8dcc0', true); // horns
+      shape(P, [[6, -50], [13, -63], [13, -47]], '#e8dcc0', true);
+      ell(P, 8, -43, 3.2, 3.4, '#ffd23a');
+      ell(P, 0, -43, 3.2, 3.4, '#ffd23a');
+      ell(P, 9, -43, 1.2, 1.8, INK);
+      ell(P, 1, -43, 1.2, 1.8, INK);
+      shape(P, [[6, -37], [13, -36], [10, -32]], '#2a0c14', true);
+      shape(P, [[8, -37], [9, -34], [10, -37]], '#ffffff', true);
+      const hx = lerp(18, 12, a.wind) + a.strike * 14;
+      const hy = lerp(-26, -62, a.wind) + a.strike * 14;
+      limb(P, 6, -28, hx, hy, 4, skin);
+      if (!a.strike) {
+        const r = 6 + a.wind * 6; // the ember it is about to throw: light, so drawn without an outline
+        glow(P.ctx, hx, hy - 6, 16 + r * 3, '#ff7a1a', 0.8);
+        for (const [k, c] of [[1, '#ff7a1a'], [0.7, '#ffb23a'], [0.4, '#fff0a0']]) {
+          P.ctx.fillStyle = c;
+          P.ctx.beginPath();
+          P.ctx.arc(hx, hy - 6, r * k, 0, Math.PI * 2);
+          P.ctx.fill();
+        }
+      }
+    },
+    // Drawn hovering (art.js lifts flying enemies); its wings beat with the pen's boil, spread wide in the windup.
+    bat(P, e, a) {
+      const fur = '#6a5a82';
+      const dark = '#3e3052';
+      const beat = a.wind > 0 ? 1 : [-0.6, 0.1, 0.9][P.boil];
+      const at = (p, q, k) => [lerp(p[0], q[0], k), lerp(p[1], q[1], k)];
+      // a scalloped wing: shoulder S, finger tips T / f1 / f2 / R along the trailing edge, notches pulled toward S
+      const wing = (k, reach, fill) => {
+        const S = [3, -17];
+        const T = [-reach - a.wind * 6, -14 - 26 * k];
+        const R = [-12, -1];
+        const notch = (q) => at(at(T, R, q), S, 0.3);
+        shape(P, [S, T, notch(0.18), at(T, R, 0.38), notch(0.52), at(T, R, 0.7), notch(0.85), R], fill, true);
+      };
+      P.ctx.scale(1.35, 1.35);
+      P.ctx.translate(-a.wind * 8 + a.strike * 14, (a.walk ? Math.sin(a.ph * 2) * 3 : 0) + a.strike * 5);
+      wing(beat * 0.9, 22, dark);
+      for (const x of [-2, 5]) limb(P, x, -5, x - 1, 3, 3, dark);
+      ell(P, 0, -12, 12, 9, fur);
+      ell(P, 3, -9, 7, 5, '#9a88b4');
+      ell(P, 10, -17, 8, 7, fur);
+      shape(P, [[7, -22], [8, -33], [13, -23]], fur, true);
+      shape(P, [[12, -23], [18, -32], [17, -21]], fur, true);
+      ell(P, 13, -18, 3, 3, '#ffd23a');
+      if (a.wind > 0.2 || a.strike > 0) shape(P, [[13, -14], [23, -13], [20, -6], [14, -9]], '#2a0c14', true);
+      shape(P, [[16, -13], [17, -9], [19, -13]], '#ffffff', true);
+      wing(beat, 26, '#9a7ec0');
+    },
+  };
+
+  // Projectiles drawn here instead of art.js's built-in kinds: (P, p, t), already translated to the projectile.
+  const PROJECTILE_ART = {
+    ember(P, p, t) {
+      const f = Math.sin(t * 40) * 2;
+      glow(P.ctx, 0, 0, 44, '#ff7a1a', 0.75);
+      shape(P, [[-6, -8], [-34 + f, 0], [-6, 8]], '#ff8a1a', true);
+      ell(P, 0, 0, 10 + f / 2, 10 + f / 2, '#ff5a1a');
+      ell(P, 2, 0, 5, 5, '#ffe27a');
+    },
+  };
+
+  // Effects drawn here: (ctx, f, k) with k = 0..1 of the effect's life and f.sy the screen y of the event (alpha is set).
+  const FX_ART = {
+    // A smoke puff where the imp was (f.from) and a closing flash ring where it lands (f.x).
+    blink(ctx, f, k) {
+      const y = f.sy - 26;
+      const from = f.from === undefined ? f.x : f.from;
+      ctx.fillStyle = 'rgba(120,90,170,0.8)';
+      for (let i = 0; i < 5; i++) {
+        ctx.beginPath();
+        ctx.arc(from + jit(f.seed, i) * 18, y - k * 24 * (1 + hash(f.seed, i + 9)), 6 + 16 * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#ffb24a';
+      ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.beginPath();
+      ctx.arc(f.x, y, 34 * (1 - k) + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    },
+  };
+
+  SH.sprites = { ENEMY_ART, PROJECTILE_ART, FX_ART, GEAR: {}, WEAPON_ART: {} };
+  if (typeof module !== 'undefined') module.exports = SH.sprites;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -13,8 +13,8 @@
   // palette: the scenery colours (sky = top / middle / horizon, dirt = top / bottom, flowers = the two kinds, haze = the
   // mist colour over the layer bases, which should sit near the horizon colour). enemyTint / a boss's tint: {color, k}
   // mixes every fill of that enemy toward `color` by k (<= 0.35, so it never hides the red telegraph) or null.
-  // Rosters name the enemies that exist today. The design (skeleton / bat / imp) is mapped
-  // skeleton -> goblin, bat -> wolf, imp -> mushroom until those archetypes land (see each row's comment).
+  // roster: the enemy ids filling the melee / fast / ranged slots (and the optional extra), as in the spec's world
+  // table; the comment above each row repeats it.
   const WORLDS = [
     {
       id: 1,
@@ -44,7 +44,7 @@
     {
       id: 2,
       name: 'Sunken Marsh',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: null },
+      roster: { melee: 'goblin', fast: 'bat', ranged: 'mushroom', extra: null },
       boss: 'marshSnapper',
       palette: {
         sky: ['#3d4f4a', '#7f9a8c', '#c6d4b8'],
@@ -69,7 +69,7 @@
     {
       id: 3,
       name: 'Ember Caves',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: null },
+      roster: { melee: 'skeleton', fast: 'bat', ranged: 'imp', extra: null },
       boss: 'magmaGolem',
       palette: {
         sky: ['#1a0c0e', '#5a1c14', '#d8682a'],
@@ -94,7 +94,7 @@
     {
       id: 4,
       name: 'Frost Peaks',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: null },
+      roster: { melee: 'goblin', fast: 'wolf', ranged: 'imp', extra: null },
       boss: 'frostWitch',
       palette: {
         sky: ['#4a78b8', '#9cc4e4', '#e4f0f8'],
@@ -119,7 +119,7 @@
     {
       id: 5,
       name: 'Golden Dunes',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: null },
+      roster: { melee: 'skeleton', fast: 'wolf', ranged: 'mushroom', extra: null },
       boss: 'duneLion',
       palette: {
         sky: ['#d8742a', '#f2a83a', '#fde39a'],
@@ -144,7 +144,7 @@
     {
       id: 6,
       name: 'Crystal Mines',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'mushroom' },
+      roster: { melee: 'skeleton', fast: 'bat', ranged: 'mushroom', extra: 'imp' },
       boss: 'crystalGolem',
       palette: {
         sky: ['#1a1060', '#4a2aa0', '#3a8ad8'],
@@ -169,7 +169,7 @@
     {
       id: 7,
       name: 'Storm Cliffs',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'wolf' },
+      roster: { melee: 'goblin', fast: 'wolf', ranged: 'imp', extra: 'bat' },
       boss: 'stormCaller',
       palette: {
         sky: ['#2a3040', '#5a6a82', '#98a6ba'],
@@ -194,7 +194,7 @@
     {
       id: 8,
       name: 'Moonlit Graveyard',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'goblin' },
+      roster: { melee: 'skeleton', fast: 'bat', ranged: 'imp', extra: 'goblin' },
       boss: 'graveTroll',
       palette: {
         sky: ['#070a1e', '#141c46', '#3c5090'],
@@ -219,7 +219,7 @@
     {
       id: 9,
       name: 'Jungle Ruins',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'goblin' },
+      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'skeleton' },
       boss: 'thunderApe',
       palette: {
         sky: ['#1c5a3a', '#4a9a58', '#c8d878'],
@@ -244,7 +244,7 @@
     {
       id: 10,
       name: 'Coral Depths',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'wolf' },
+      roster: { melee: 'skeleton', fast: 'bat', ranged: 'mushroom', extra: 'wolf' },
       boss: 'coralColossus',
       palette: {
         sky: ['#06304a', '#0e6a86', '#3ab4b8'],
@@ -269,7 +269,7 @@
     {
       id: 11,
       name: 'Cloud Kingdom',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'wolf' },
+      roster: { melee: 'goblin', fast: 'bat', ranged: 'imp', extra: 'wolf' },
       boss: 'skyQueen',
       palette: {
         sky: ['#5a9ae8', '#a8d0f8', '#fff4e0'],
@@ -294,7 +294,7 @@
     {
       id: 12,
       name: 'Clockwork Tower',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'mushroom' },
+      roster: { melee: 'skeleton', fast: 'wolf', ranged: 'imp', extra: 'mushroom' },
       boss: 'clockworkTitan',
       palette: {
         sky: ['#1c1814', '#6a5238', '#a8783a'],
@@ -319,7 +319,7 @@
     {
       id: 13,
       name: 'Bramble Keep',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'mushroom' },
+      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'imp' },
       boss: 'brambleKing',
       palette: {
         sky: ['#4a0a2a', '#c8305e', '#ff8a70'],
@@ -344,7 +344,7 @@
     {
       id: 14,
       name: 'Volcano Heart',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'wolf' },
+      roster: { melee: 'skeleton', fast: 'bat', ranged: 'imp', extra: 'wolf' },
       boss: 'lavaHound',
       palette: {
         sky: ['#060204', '#3a0612', '#d01818'],
@@ -369,7 +369,7 @@
     {
       id: 15,
       name: 'Shadow Citadel',
-      roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'wolf' },
+      roster: { melee: 'skeleton', fast: 'wolf', ranged: 'imp', extra: 'bat' },
       boss: 'shadowLord',
       palette: {
         sky: ['#08040f', '#2a1050', '#8a2a8a'],

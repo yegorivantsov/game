@@ -75,6 +75,51 @@ test('15 worlds and 15 bosses in spec order, each world names its own boss', () 
   });
 });
 
+// The spec's world table (melee / fast / ranged, extra), literally.
+const SPEC_ROSTERS = [
+  ['goblin', 'wolf', 'mushroom', null],
+  ['goblin', 'bat', 'mushroom', null],
+  ['skeleton', 'bat', 'imp', null],
+  ['goblin', 'wolf', 'imp', null],
+  ['skeleton', 'wolf', 'mushroom', null],
+  ['skeleton', 'bat', 'mushroom', 'imp'],
+  ['goblin', 'wolf', 'imp', 'bat'],
+  ['skeleton', 'bat', 'imp', 'goblin'],
+  ['goblin', 'wolf', 'mushroom', 'skeleton'],
+  ['skeleton', 'bat', 'mushroom', 'wolf'],
+  ['goblin', 'bat', 'imp', 'wolf'],
+  ['skeleton', 'wolf', 'imp', 'mushroom'],
+  ['goblin', 'wolf', 'mushroom', 'imp'],
+  ['skeleton', 'bat', 'imp', 'wolf'],
+  ['skeleton', 'wolf', 'imp', 'bat'],
+];
+
+test("every world's roster matches the spec table and each slot's archetype has that role", () => {
+  assert.equal(data.WORLDS.length, SPEC_ROSTERS.length);
+  data.WORLDS.forEach((w, i) => {
+    const [melee, fast, ranged, extra] = SPEC_ROSTERS[i];
+    assert.deepEqual(w.roster, { melee, fast, ranged, extra }, `world ${w.id} roster`);
+    for (const slot of ['melee', 'fast', 'ranged']) assert.equal(enemy(w.roster[slot]).role, slot, `world ${w.id} ${slot}`);
+  });
+});
+
+test('every ENEMIES row has a role and a non-empty list of attacks', () => {
+  for (const e of data.ENEMIES) {
+    assert.ok(['melee', 'fast', 'ranged', 'boss'].includes(e.role), `${e.id} role`);
+    assert.ok(Array.isArray(e.attacks) && e.attacks.length > 0, `${e.id} attacks`);
+  }
+});
+
+test('the new archetypes: skeleton is sturdier, slower and longer-reached than a goblin; imp blinks; bat flies', () => {
+  const [gob, skel, imp, bat] = ['goblin', 'skeleton', 'imp', 'bat'].map(enemy);
+  assert.ok(skel.hp > gob.hp && skel.speed < gob.speed);
+  assert.ok(TUNING.ENEMY_REACH.skeleton > TUNING.ENEMY_REACH.goblin);
+  assert.deepEqual([skel.role, skel.attacks], ['melee', ['melee']]);
+  assert.deepEqual([imp.role, imp.attacks, imp.ranged, imp.blink], ['ranged', ['ember'], true, true]);
+  assert.deepEqual([bat.role, bat.attacks, bat.flying], ['fast', ['melee'], true]);
+  assert.ok(bat.speed > gob.speed);
+});
+
 test('roster slots hold enemies of the matching role; extra only in worlds 6-15', () => {
   for (const w of data.WORLDS) {
     for (const slot of ['melee', 'fast', 'ranged']) assert.equal(enemy(w.roster[slot]).role, slot);
@@ -119,6 +164,9 @@ test('enemy rows carry a role and the attacks their art and AI must telegraph', 
     goblin: ['melee', ['melee']],
     wolf: ['fast', ['melee']],
     mushroom: ['ranged', ['spore']],
+    skeleton: ['melee', ['melee']],
+    imp: ['ranged', ['ember']],
+    bat: ['fast', ['melee']],
     troll: ['boss', ['melee', 'slam', 'charge']],
   });
 });

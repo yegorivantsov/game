@@ -156,8 +156,6 @@ function drawOnce(b, t, skin) {
   return log;
 }
 
-const ATTACKS = { goblin: ['melee'], wolf: ['melee'], mushroom: ['spore'], troll: ['melee', 'slam', 'charge'] };
-
 // Level 1 (world 1) and level 66 (world 14, the strongest enemy tint): the telegraph is red in both.
 for (const level of [1, 66]) {
   test(`every ENEMIES id has art and its windup telegraph is red: tinted sprite, ground zone and "!" badge (level ${level})`, () => {
@@ -167,7 +165,7 @@ for (const level of [1, 66]) {
 
 function everyEnemyTelegraphIsRed(level) {
   for (const def of data.ENEMIES) {
-    for (const attack of ATTACKS[def.id]) {
+    for (const attack of def.attacks) {
       const idle = drawOnce(enemyBattle(def.id, 'idle', null, { level }), PEAK_T);
       const wind = drawOnce(enemyBattle(def.id, 'windup', attack, { level }), PEAK_T);
       const label = `${def.id}/${attack}@${level}`;
@@ -183,6 +181,28 @@ function everyEnemyTelegraphIsRed(level) {
     }
   }
 }
+
+test('a flying enemy is drawn at least 40 px above the ground, a walking one stands on it', () => {
+  const sy = (type) => drawOnce(enemyBattle(type, 'idle', null), 1.0).find((e) => e[0] === 'translate' && e[1] === 900)[2];
+  for (const def of data.ENEMIES.filter((d) => d.flying)) {
+    assert.ok(sy(def.id) <= art.GROUND_Y - 40, `${def.id} drawn at y ${sy(def.id)}`);
+  }
+  assert.ok(data.ENEMIES.some((d) => d.flying));
+  assert.equal(sy('goblin'), art.GROUND_Y);
+  assert.equal(sy('imp'), art.GROUND_Y);
+});
+
+test('the blink draws a puff where the imp left and a ring where it lands; the ember has its own sprite', () => {
+  const b = enemyBattle('imp', 'idle', null);
+  const baseline = drawOnce(b, 1.0).length;
+  b.events = [{ type: 'blink', x: 600, y: 0, fromX: 900 }];
+  assert.ok(drawOnce(b, 1.0).length > baseline);
+  b.events = [];
+  b.projectiles.push({ id: 99, owner: 'enemy', kind: 'ember', x: 800, y: 34, vx: -460, damage: 1 });
+  const ember = setFills(drawOnce(b, 1.0));
+  b.projectiles[0].kind = 'spore';
+  assert.notDeepEqual(ember, setFills(drawOnce(b, 1.0)));
+});
 
 test('the red tint pulses: weakest pulse is less red than the strongest', () => {
   const sum = (log) => reds(log).hex.length;

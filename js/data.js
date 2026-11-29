@@ -71,6 +71,11 @@
     { id: 'wolf', name: 'Wolf', role: 'fast', attacks: ['melee'], hp: 25, damage: 10.5, speed: 280, windup: 0.45 },
     { id: 'mushroom', name: 'Mushroom', role: 'ranged', attacks: ['spore'], hp: 26, damage: 4.5, speed: 50, windup: 0.6, ranged: true },
     { id: 'troll', name: 'Troll', role: 'boss', attacks: ['melee', 'slam', 'charge'], hp: 204, damage: 5.5, speed: 350, windup: 0.8 },
+    // Provisional stats for the new archetypes (tuned in the balance tasks): the skeleton is a sturdier, slower,
+    // longer-reaching goblin; the imp a mushroom that blinks away; the bat a lighter, quicker wolf that hovers.
+    { id: 'skeleton', name: 'Skeleton', role: 'melee', attacks: ['melee'], hp: 46, damage: 33, speed: 170, windup: 0.6 },
+    { id: 'imp', name: 'Imp', role: 'ranged', attacks: ['ember'], hp: 22, damage: 4.5, speed: 90, windup: 0.55, ranged: true, blink: true },
+    { id: 'bat', name: 'Bat', role: 'fast', attacks: ['melee'], hp: 20, damage: 9.5, speed: 300, windup: 0.45, flying: true },
   ];
 
   // Log-linear scaling (see docs/superpowers/specs/2026-11-29-fifteen-worlds-design.md): every player upgrade

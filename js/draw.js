@@ -104,6 +104,9 @@
     c.stroke();
   }
 
+  // A limb in a darker shade of `c` (the far side of a walker).
+  const lowerLimb = (P, x1, y1, x2, y2, w, c) => limb(P, x1, y1, x2, y2, w, mix(c, '#000000', 0.3));
+
   function glow(ctx, x, y, r, color, alpha) {
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     g.addColorStop(0, color);
@@ -114,6 +117,6 @@
     ctx.globalAlpha = 1;
   }
 
-  SH.draw = { INK, RED, hash, jit, mix, lerp, clamp, ellPts, tracePath, pen, shape, ell, limb, glow };
+  SH.draw = { INK, RED, hash, jit, mix, lerp, clamp, ellPts, tracePath, pen, shape, ell, limb, lowerLimb, glow };
   if (typeof module !== 'undefined') module.exports = SH.draw;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

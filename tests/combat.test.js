@@ -355,27 +355,31 @@ test('dash moves the hero quickly in the held direction', () => {
 test("enemy emits 'telegraph' and deals no damage for the first 0.4 s of its attack", () => {
   for (const def of data.ENEMIES) assert.ok(def.windup >= 0.4, `${def.id} windup >= 0.4`);
 
-  const b = battle('lirel');
-  const g = solo(b, 'goblin', b.hero.x + 250, false);
-  let t0 = null;
-  let hurtAt = null;
-  for (let i = 0; i < 300 && hurtAt === null; i++) {
-    combat.stepBattle(b, inp({}), FRAME);
-    for (const ev of b.events) {
-      if (ev.type === 'telegraph' && t0 === null) {
-        t0 = b.time;
-        assert.equal(g.state, 'windup');
-        assert.equal(typeof ev.x, 'number');
-        assert.equal(typeof ev.y, 'number');
+  // every non-boss enemy: a telegraph first, then at least 0.4 s (its windup) before the hero takes any damage
+  for (const def of data.ENEMIES.filter((d) => d.role !== 'boss')) {
+    const b = battle('lirel');
+    const e = solo(b, def.id, b.hero.x + 250, false);
+    let t0 = null;
+    let hurtAt = null;
+    for (let i = 0; i < 300 && hurtAt === null; i++) {
+      combat.stepBattle(b, inp({}), FRAME);
+      for (const ev of b.events) {
+        if (ev.type === 'telegraph' && t0 === null) {
+          t0 = b.time;
+          assert.equal(e.state, 'windup', def.id);
+          assert.equal(typeof ev.x, 'number');
+          assert.equal(typeof ev.y, 'number');
+        }
+        if (ev.type === 'hurt') hurtAt = b.time;
       }
-      if (ev.type === 'hurt') hurtAt = b.time;
+      if (t0 !== null && b.time - t0 < 0.4) assert.equal(b.hero.hp, b.hero.maxHp, `${def.id}: no damage during windup`);
     }
-    if (t0 !== null && b.time - t0 < 0.4) assert.equal(b.hero.hp, b.hero.maxHp, 'no damage during windup');
+    assert.ok(t0 !== null && hurtAt !== null, `${def.id} telegraphs and then hurts a hero standing still`);
+    assert.ok(hurtAt - t0 >= def.windup - FRAME, `${def.id}: hurt ${hurtAt - t0} s after the telegraph`);
+    // a melee blow lands exactly when the windup ends (a projectile needs time to fly)
+    if (!def.ranged) assert.ok(hurtAt - t0 <= def.windup + FRAME, `${def.id}: hit after ${hurtAt - t0}s`);
+    if (def.id === 'goblin') assert.ok(close(b.hero.maxHp - b.hero.hp, def.damage));
   }
-  assert.ok(t0 !== null && hurtAt !== null);
-  const windup = data.ENEMIES.find((e) => e.id === 'goblin').windup;
-  assert.ok(hurtAt - t0 >= windup - FRAME && hurtAt - t0 <= windup + FRAME, `hit after ${hurtAt - t0}s`);
-  assert.ok(close(b.hero.maxHp - b.hero.hp, data.ENEMIES.find((e) => e.id === 'goblin').damage));
 });
 
 test('mushroom keeps its distance and fires projectiles; jumping dodges them', () => {
@@ -405,6 +409,111 @@ test('mushroom keeps its distance and fires projectiles; jumping dodges them', (
     hurt += count(j.events, 'hurt');
   }
   assert.equal(hurt, 0, 'jumping over the spores avoids them');
+});
+
+test('imp fires embers that jumping avoids', () => {
+  const b = battle('bronn', { levelIndex: 11 });
+  b.hero.hp = b.hero.maxHp = 1e6;
+  const imp = solo(b, 'imp', b.hero.x + 100, false);
+  imp.blinkUntil = 1e9; // no blinking in this part: it backs off on foot like the mushroom
+  const ev = run(b, 8);
+  const gap = Math.abs(imp.x - b.hero.x);
+  assert.ok(gap >= 300 && gap <= 400, `imp backs off to ${gap} px`);
+  assert.ok(count(ev, 'telegraph') >= 3);
+  assert.ok(count(ev, 'hurt') >= 1, 'its embers hit a hero standing still');
+  assert.ok(b.projectiles.every((p) => p.kind === 'ember'), 'the imp throws embers, not spores');
+
+  const far = battle('bronn', { levelIndex: 11 });
+  far.hero.hp = far.hero.maxHp = 1e6;
+  const imp2 = solo(far, 'imp', 1500, false);
+  run(far, 20);
+  const gap2 = Math.abs(imp2.x - far.hero.x);
+  assert.ok(gap2 >= 300 && gap2 <= 400, `imp approaches to ${gap2} px`);
+
+  // an ember flies at knee height: a hero at the top of a jump is not hit by it
+  const j = battle('lirel', { levelIndex: 11 });
+  const imp3 = solo(j, 'imp', j.hero.x + 350, false);
+  imp3.cd = 0;
+  let hurt = 0;
+  let shots = 0;
+  for (let i = 0; i < 120; i++) {
+    const near = j.projectiles.some((p) => p.owner === 'enemy' && Math.abs(p.x - j.hero.x) < 120);
+    combat.stepBattle(j, inp({ jump: near }), FRAME);
+    hurt += count(j.events, 'hurt');
+    shots += j.projectiles.filter((p) => p.kind === 'ember' && p.owner === 'enemy' && p.traveled < 20).length;
+  }
+  assert.ok(shots >= 1, 'the imp shot at least once');
+  assert.equal(hurt, 0, 'jumping over the embers avoids them');
+});
+
+test('imp blinks away when the hero comes within BLINK_TRIGGER, at most once per BLINK_COOLDOWN, inside the arena', () => {
+  assert.equal(TUNING.BLINK_TRIGGER, 160);
+  assert.equal(TUNING.BLINK_COOLDOWN, 3);
+  const hw = TUNING.ENEMY_BODY.imp.hw;
+  const W = TUNING.ARENA_W;
+
+  // the hero keeps chasing the imp: it blinks (never twice within the cooldown) and stays in the arena
+  const b = battle('bronn', { levelIndex: 11 });
+  b.hero.hp = b.hero.maxHp = 1e9;
+  const imp = solo(b, 'imp', b.hero.x + 120, false);
+  const blinks = [];
+  for (let i = 0; i < 30 * 12; i++) {
+    const before = imp.x;
+    combat.stepBattle(b, inp({ right: imp.x > b.hero.x, left: imp.x < b.hero.x }), FRAME); // chases it
+    for (const ev of b.events) {
+      if (ev.type !== 'blink') continue;
+      blinks.push(b.time);
+      assert.ok(Math.abs(before - b.hero.x) < TUNING.BLINK_TRIGGER + 10, 'it blinked because the hero was close');
+      assert.ok(close(Math.abs(imp.x - b.hero.x), TUNING.RANGED_KEEP, 25), `landed ${Math.abs(imp.x - b.hero.x)} px away`);
+    }
+    assert.ok(imp.x >= hw && imp.x <= W - hw, `imp inside the arena at ${imp.x}`);
+  }
+  assert.ok(blinks.length >= 2, `blinked ${blinks.length} times`);
+  for (let i = 1; i < blinks.length; i++) assert.ok(blinks[i] - blinks[i - 1] >= TUNING.BLINK_COOLDOWN - FRAME);
+
+  // cornered at either wall, the hero walks up to it: it blinks to the side with room, never out of the arena
+  for (const side of [1, -1]) {
+    const c = battle('bronn', { levelIndex: 11 });
+    c.hero.hp = c.hero.maxHp = 1e9;
+    const corner = side > 0 ? W - hw : hw;
+    c.hero.x = corner - side * 600;
+    const i2 = solo(c, 'imp', corner, false);
+    i2.cd = 99; // it only blinks in this test
+    const ev = run(c, 6, side > 0 ? { right: true } : { left: true });
+    assert.equal(count(ev, 'blink'), 1, `side ${side}: blinked once within the cooldown`);
+    assert.ok(i2.x >= hw && i2.x <= W - hw);
+    assert.ok((c.hero.x - i2.x) * side > 250, `side ${side}: it landed behind the hero, on the side with room`);
+  }
+});
+
+test('the blink needs the imp to be idle: not while it winds up, and not for a hero farther than the trigger', () => {
+  const b = battle('bronn', { levelIndex: 11 });
+  b.hero.hp = b.hero.maxHp = 1e9;
+  const imp = solo(b, 'imp', b.hero.x + 300, false);
+  imp.cd = 99;
+  assert.equal(count(run(b, 2), 'blink'), 0, 'a hero 300 px away does not trigger it');
+  imp.x = b.hero.x + 100;
+  imp.state = 'windup';
+  imp.attack = 'ember';
+  imp.timer = 0.5;
+  assert.equal(count(run(b, 0.3), 'blink'), 0, 'it finishes its telegraphed attack first');
+});
+
+test('bat: flies at the hero on the ground box, the hero hits it with a sword and a jump over it dodges', () => {
+  const b = battle('bronn', { levelIndex: 6 });
+  const bat = solo(b, 'bat', b.hero.x + 60);
+  assert.ok(swingAt(b, bat) > 0, 'a sword swing hits the bat');
+  // standing at the bat while it winds up, a hero that is up in the air is not hurt by its bite
+  const j = battle('bronn', { levelIndex: 6 });
+  j.hero.hp = j.hero.maxHp = 1e6;
+  const bat2 = solo(j, 'bat', j.hero.x + 60, false);
+  bat2.cd = 0;
+  let hurt = 0;
+  for (let i = 0; i < 90; i++) {
+    combat.stepBattle(j, inp({ jump: bat2.state === 'windup' && j.hero.onGround }), FRAME);
+    hurt += count(j.events, 'hurt');
+  }
+  assert.equal(hurt, 0, 'a hero that jumps at the telegraph is not bitten');
 });
 
 const SPECIAL_TEST = "each hero's special damages enemies in its area, emits 'special', and a second press within 8 s does nothing";

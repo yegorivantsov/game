@@ -7,8 +7,9 @@
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
+  const sprites = typeof require !== 'undefined' ? require('./sprites.js') : SH.sprites;
   const { HEROES, RARITIES, ENEMIES, WORLDS, BOSSES } = data;
-  const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, glow } = draw;
+  const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, lowerLimb, glow } = draw;
   const T = combat.TUNING;
 
   const VIEW_W = 1280;
@@ -317,9 +318,9 @@
 
   // ---------- enemies ----------
 
-  const lowerLimb = (P, x, y, fx, fy, w, c) => limb(P, x, y, fx, fy, w, mix(c, '#000000', 0.3));
+  const FLY_HEIGHT = 44; // flying enemies hover this far above the ground (their shadow stays on it)
 
-  const ENEMY_ART = {
+  const ENEMY_ART = Object.assign({
     goblin(P, e, a) {
       for (const s of [-1, 1]) {
         const sw = a.walk ? Math.sin(a.ph + (s > 0 ? 0 : Math.PI)) * 7 : 0;
@@ -327,10 +328,8 @@
       }
       ell(P, 0, -30, 13, 15, '#7a4a26');
       ell(P, 3 - a.wind * 3, -49, 14, 11, '#8cc450');
-      shape(P, [[-10, -52], [-30, -62], [-12, -44]], '#8cc450', true);
-      shape(P, [[12, -52], [28, -64], [14, -44]], '#8cc450', true);
-      ell(P, 9, -51, 3.5, 3, '#ffe34a');
-      ell(P, 1, -51, 3.5, 3, '#ffe34a');
+      for (const ear of [[[-10, -52], [-30, -62], [-12, -44]], [[12, -52], [28, -64], [14, -44]]]) shape(P, ear, '#8cc450', true);
+      for (const x of [9, 1]) ell(P, x, -51, 3.5, 3, '#ffe34a');
       shape(P, [[8, -44], [10, -39], [12, -44]], '#ffffff', true);
       const hx = lerp(22, -6, a.wind) + a.strike * 14;
       const hy = lerp(-30, -66, a.wind) + a.strike * 8;
@@ -368,8 +367,7 @@
       const puff = 1 + a.wind * 0.18;
       for (const s of [-1, 1]) lowerLimb(P, s * 6, -8, s * 7, -1, 6, '#f0e3c4');
       ell(P, 0, -22, 12, 18, '#f0e3c4');
-      ell(P, 3, -22, 2.5, 3.5, INK);
-      ell(P, 10, -22, 2.5, 3.5, INK);
+      for (const x of [3, 10]) ell(P, x, -22, 2.5, 3.5, INK);
       limb(P, 4, -13, 11, -13, 2, '#7a2a2a');
       P.ctx.save();
       P.ctx.translate(0, -34);
@@ -425,7 +423,7 @@
       ell(P, 70, 8, 4, 4, '#b8b2a8');
       P.ctx.restore();
     },
-  };
+  }, sprites.ENEMY_ART);
 
   // Telegraph: the ground zone the coming blow covers, drawn under the enemy (world space).
   function drawWarning(ctx, e, def, t) {
@@ -440,8 +438,8 @@
       [x0, x1, top] = [e.x - T.SLAM_RADIUS, e.x + T.SLAM_RADIUS, 40];
     } else if (e.attack === 'charge') {
       [x0, x1, top] = [e.x, e.x + e.facing * (T.CHARGE_SPEED * T.CHARGE_TIME + hw), T.CHARGE_HIT_H];
-    } else if (e.attack === 'spore') {
-      [x0, x1, y0, top] = [e.x, e.x + e.facing * T.SPORE_RANGE, 16, 28];
+    } else if (def.ranged) {
+      [x0, x1, y0, top] = [e.x, e.x + e.facing * T.ENEMY_SHOT[e.attack].range, 16, 28];
     } else {
       [x0, x1] = [e.x - e.facing * T.HERO_HALF_W, e.x + e.facing * T.ENEMY_REACH[e.type]];
     }
@@ -500,7 +498,7 @@
     ctx.ellipse(e.x, GROUND_Y + 2, bd.hw + 4, 7, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
-    ctx.translate(e.x, GROUND_Y - e.y);
+    ctx.translate(e.x, GROUND_Y - e.y - (def.flying ? FLY_HEIGHT : 0));
     ctx.scale(e.facing, 1);
     ENEMY_ART[e.type](P, e, a);
     ctx.restore();
@@ -533,7 +531,8 @@
     ctx.save();
     ctx.translate(p.x, GROUND_Y - p.y);
     ctx.scale(Math.sign(p.vx) || 1, 1);
-    if (p.kind === 'arrow') {
+    if (sprites.PROJECTILE_ART[p.kind]) sprites.PROJECTILE_ART[p.kind](P, p, t);
+    else if (p.kind === 'arrow') {
       limb(P, -18, 0, 8, 0, 3, '#9a6a35');
       shape(P, [[6, -5], [20, 0], [6, 5]], '#dfe5ee', true);
       shape(P, [[-20, 0], [-14, -5], [-12, 0], [-14, 5]], '#d84a3a', true);
@@ -556,7 +555,7 @@
 
   // ---------- effects (hit sparks, bursts, rings) and screen shake ----------
 
-  const FX_LIFE = { hit: 0.28, hurt: 0.4, dash: 0.3, enemyDead: 0.55, special: 0.8, phase: 1.2 };
+  const FX_LIFE = { hit: 0.28, hurt: 0.4, dash: 0.3, enemyDead: 0.55, special: 0.8, phase: 1.2, blink: 0.45 };
   const SHAKE = { hit: [1.5, 0.1], hurt: [7, 0.3], enemyDead: [3, 0.25], special: [3, 0.2], phase: [10, 0.6] };
   const fx = { b: null, events: null, last: 0, n: 0, list: [] };
 
@@ -574,7 +573,7 @@
     if (b.events !== fx.events) {
       fx.events = b.events;
       for (const ev of b.events) {
-        if (FX_LIFE[ev.type]) fx.list.push({ type: ev.type, x: ev.x, y: ev.y, t0: t, seed: ++fx.n, kind: b.stats.special });
+        if (FX_LIFE[ev.type]) fx.list.push({ type: ev.type, x: ev.x, y: ev.y, t0: t, seed: ++fx.n, kind: b.stats.special, from: ev.fromX });
       }
     }
     fx.list = fx.list.filter((f) => t - f.t0 < FX_LIFE[f.type]);
@@ -664,7 +663,8 @@
         ring(ctx, f.x, f.sy, 20 + k * 90, color, 6 * (1 - k) + 1);
         ring(ctx, f.x, f.sy, 10 + k * 60, '#ffffff', 3);
       }
-    } else if (f.type === 'phase') {
+    } else if (f.type === 'blink') sprites.FX_ART.blink(ctx, f, k);
+    else if (f.type === 'phase') {
       for (let i = 0; i < 3; i++) ring(ctx, f.x, f.sy, 30 + ((k + i * 0.18) % 1) * 280, '#ff4a2a', 6);
     }
     ctx.globalAlpha = 1;
