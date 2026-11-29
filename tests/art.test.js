@@ -83,6 +83,22 @@ test('drawBackdrop draws without a DOM', () => {
   assert.ok(log.length > 100);
 });
 
+test('drawBackdrop draws every world without a DOM or Math.random', () => {
+  const realRandom = Math.random;
+  Math.random = () => {
+    throw new Error('Math.random is forbidden in art code');
+  };
+  try {
+    for (let world = 1; world <= 15; world++) {
+      const log = [];
+      art.drawBackdrop(recordingCtx(log), 2.5, world);
+      assert.ok(log.length > 100, `world ${world}`);
+    }
+  } finally {
+    Math.random = realRandom;
+  }
+});
+
 // ---------- telegraph, per-id art coverage and FX ----------
 
 const data = require('../js/data.js');
@@ -116,7 +132,7 @@ const PEAK_T = Math.PI / 2 / 28; // sin(t * 28) = 1: the telegraph pulse is at i
 // Hand-built battle: hero at x 700 facing right, one enemy of `type` at x 900 in the given state.
 function enemyBattle(type, state, attack, opts) {
   const o = opts || {};
-  const b = combat.createBattle({ heroId: o.heroId || 'lirel', levelIndex: 1, seed: 1, weapon: o.weapon });
+  const b = combat.createBattle({ heroId: o.heroId || 'lirel', levelIndex: o.level || 1, seed: 1, weapon: o.weapon });
   b.enemies = [];
   b.events = [];
   b.hero.x = 700;
@@ -142,12 +158,19 @@ function drawOnce(b, t, skin) {
 
 const ATTACKS = { goblin: ['melee'], wolf: ['melee'], mushroom: ['spore'], troll: ['melee', 'slam', 'charge'] };
 
-test('every ENEMIES id has art and its windup telegraph is red: tinted sprite, ground zone and "!" badge', () => {
+// Level 1 (world 1) and level 66 (world 14, the strongest enemy tint): the telegraph is red in both.
+for (const level of [1, 66]) {
+  test(`every ENEMIES id has art and its windup telegraph is red: tinted sprite, ground zone and "!" badge (level ${level})`, () => {
+    everyEnemyTelegraphIsRed(level);
+  });
+}
+
+function everyEnemyTelegraphIsRed(level) {
   for (const def of data.ENEMIES) {
     for (const attack of ATTACKS[def.id]) {
-      const idle = drawOnce(enemyBattle(def.id, 'idle', null), PEAK_T);
-      const wind = drawOnce(enemyBattle(def.id, 'windup', attack), PEAK_T);
-      const label = `${def.id}/${attack}`;
+      const idle = drawOnce(enemyBattle(def.id, 'idle', null, { level }), PEAK_T);
+      const wind = drawOnce(enemyBattle(def.id, 'windup', attack, { level }), PEAK_T);
+      const label = `${def.id}/${attack}@${level}`;
       const ri = reds(idle);
       const rw = reds(wind);
       // tinted sprite: many more red hex fills than the same enemy idling (hero feather etc. are in both)
@@ -159,7 +182,7 @@ test('every ENEMIES id has art and its windup telegraph is red: tinted sprite, g
       assert.ok(!idle.some((e) => e[0] === 'fillText'), `${label}: idle enemy must not show a badge`);
     }
   }
-});
+}
 
 test('the red tint pulses: weakest pulse is less red than the strongest', () => {
   const sum = (log) => reds(log).hex.length;
@@ -250,4 +273,137 @@ test('the boss slam shakes the screen while it lands', () => {
   const first = (log) => log.find((e) => e[0] === 'translate').slice(1);
   assert.deepEqual(first(calm).map(Math.abs), [0, 0]);
   assert.notDeepEqual(first(slam).map(Math.abs), [0, 0]);
+});
+
+// ---------- per-world palettes and tints ----------
+
+const COLOR_KEYS = ['sunGlow', 'sun', 'cloud', 'mountain', 'peak', 'haze', 'hill', 'treeDark', 'treeLight', 'trunk', 'grass', 'pebble'];
+const dist = (a, b) => Math.hypot(...parseColor(a).map((v, i) => v - parseColor(b)[i]));
+
+test('every world has a complete palette of colours', () => {
+  assert.equal(data.WORLDS.length, 15);
+  for (const w of data.WORLDS) {
+    const p = w.palette;
+    assert.ok(p, `${w.name} has no palette`);
+    for (const k of COLOR_KEYS) assert.ok(parseColor(p[k]), `${w.name}.${k} = ${p[k]}`);
+    for (const [k, n] of [['sky', 3], ['dirt', 2], ['flowers', 2]]) {
+      assert.ok(Array.isArray(p[k]) && p[k].length === n, `${w.name}.${k} needs ${n} colours`);
+      for (const c of p[k]) assert.ok(parseColor(c), `${w.name}.${k}: ${c}`);
+    }
+    assert.deepEqual(Object.keys(p).sort(), [...COLOR_KEYS, 'sky', 'dirt', 'flowers'].sort(), `${w.name}: unexpected keys`);
+  }
+});
+
+test("world 1 palette is the demo's colours", () => {
+  assert.deepEqual(data.WORLDS[0].palette, {
+    sky: ['#2b2760', '#8a5c9e', '#f2b07a'],
+    sunGlow: '#ffe2a0',
+    sun: '#fff1c4',
+    cloud: 'rgba(255,230,230,0.55)',
+    mountain: '#7566ad',
+    peak: '#f4ecff',
+    haze: '#f4b07a',
+    hill: '#183230',
+    treeDark: '#1f4440',
+    treeLight: '#285550',
+    trunk: '#4a3328',
+    dirt: ['#6d4a32', '#2e1d17'],
+    grass: '#55a645',
+    pebble: '#8a7f78',
+    flowers: ['#f0d25a', '#e87aa0'],
+  });
+  assert.equal(data.WORLDS[0].enemyTint, null);
+  assert.equal(data.BOSSES[0].tint, null);
+});
+
+test('no two worlds share a sky, and the skies are visibly different', () => {
+  const skies = data.WORLDS.map((w) => w.palette.sky);
+  assert.equal(new Set(skies.map((s) => s.join())).size, 15);
+  for (let i = 0; i < 15; i++) {
+    for (let j = i + 1; j < 15; j++) {
+      const d = Math.max(...skies[i].map((c, k) => dist(c, skies[j][k])));
+      assert.ok(d >= 60, `skies of worlds ${i + 1} and ${j + 1} are too alike (${d.toFixed(0)})`);
+    }
+  }
+});
+
+test('inside a world the layers separate: mountains, trees, hills and ground', () => {
+  for (const w of data.WORLDS) {
+    const p = w.palette;
+    const pairs = [
+      ['mountain vs sky', p.mountain, [p.sky[1], p.sky[2]].sort((a, b) => dist(b, p.mountain) - dist(a, p.mountain))[0], 60],
+      ['mountain vs trees', p.mountain, p.treeDark, 35],
+      ['trees vs hill', p.treeLight, p.hill, 30],
+      ['trees vs ground', p.treeDark, p.dirt[0], 40],
+      ['grass vs ground', p.grass, p.dirt[0], 55],
+      ['hill vs ground', p.hill, p.dirt[0], 40],
+    ];
+    for (const [what, a, b, min] of pairs) assert.ok(dist(a, b) >= min, `${w.name}: ${what} ${dist(a, b).toFixed(0)} < ${min}`);
+  }
+});
+
+test('enemy and boss tints are mild hue mixes, none in world 1 and none for the troll', () => {
+  for (const w of data.WORLDS) {
+    if (w.id === 1) continue;
+    assert.ok(parseColor(w.enemyTint.color) && w.enemyTint.k > 0 && w.enemyTint.k <= 0.35, w.name);
+  }
+  for (const b of data.BOSSES) {
+    if (b.id === 'troll') continue;
+    assert.ok(parseColor(b.tint.color) && b.tint.k > 0 && b.tint.k <= 0.35, b.name);
+  }
+});
+
+const setFills = (log) => log.filter((e) => e[0] === 'set fillStyle').map((e) => e[1]);
+
+test("a battle is drawn with its world's palette", () => {
+  const [w1, w3] = [data.WORLDS[0].palette, data.WORLDS[2].palette];
+  const world1 = setFills(drawOnce(combat.createBattle({ heroId: 'lirel', levelIndex: 1, seed: 1 }), 1.0));
+  const world3 = setFills(drawOnce(combat.createBattle({ heroId: 'lirel', levelIndex: 11, seed: 1 }), 1.0));
+  assert.ok(world1.includes(w1.grass) && !world1.includes(w3.grass));
+  assert.ok(world3.includes(w3.grass) && !world3.includes(w1.grass));
+});
+
+test('drawBackdrop reads the world palette and unknown worlds fall back to world 1', () => {
+  const grass = (world) => setFills(recordedBackdrop(world));
+  const recordedBackdrop = (world) => {
+    const log = [];
+    art.drawBackdrop(recordingCtx(log), 1, world);
+    return log;
+  };
+  assert.ok(grass(4).includes(data.WORLDS[3].palette.grass));
+  assert.deepEqual(recordedBackdrop(99), recordedBackdrop(1));
+  assert.deepEqual(recordedBackdrop(undefined), recordedBackdrop(1));
+  assert.equal(art.paletteOf(7), data.WORLDS[6].palette);
+  assert.equal(art.paletteOf(0), data.WORLDS[0].palette);
+});
+
+test('world enemy tint changes the sprite; world 1 and the troll stay untinted', () => {
+  const goblinSkin = '#8cc450';
+  const fills = (level) => setFills(drawOnce(enemyBattle('goblin', 'idle', null, { level }), 1.0));
+  assert.ok(fills(1).includes(goblinSkin));
+  assert.ok(!fills(16).includes(goblinSkin), 'world 4 goblin is tinted');
+  const tinted = fills(16).filter((c) => !fills(1).includes(c));
+  assert.ok(tinted.length > 5);
+  // a boss wears its own boss-row tint: same troll art, world 2's snapper differs from world 1's troll
+  const bossFills = (level, id) => {
+    const b = enemyBattle('troll', 'idle', null, { level });
+    b.enemies[0].bossId = id;
+    return setFills(drawOnce(b, 1.0));
+  };
+  assert.ok(bossFills(1, 'troll').includes('#7f8a6c'));
+  assert.ok(!bossFills(6, 'marshSnapper').includes('#7f8a6c'));
+});
+
+test('draw.pen mixes the hue before the red telegraph tint', () => {
+  const draw = require('../js/draw.js');
+  const fill = (hue, tint) => {
+    const log = [];
+    const P = draw.pen(recordingCtx(log), 1, 0, tint, hue);
+    draw.ell(P, 0, 0, 5, 5, '#808080');
+    return setFills(log)[0];
+  };
+  assert.equal(fill(null, 0), '#808080');
+  assert.equal(fill({ color: '#0000ff', k: 0.25 }, 0), draw.mix('#808080', '#0000ff', 0.25));
+  assert.equal(fill({ color: '#0000ff', k: 0.25 }, 0.5), draw.mix(draw.mix('#808080', '#0000ff', 0.25), draw.RED, 0.5));
+  assert.equal(fill(undefined, 0.5), draw.mix('#808080', draw.RED, 0.5));
 });

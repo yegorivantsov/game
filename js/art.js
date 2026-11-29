@@ -6,15 +6,15 @@
   const SH = (root.SH = root.SH || {});
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
-  const { HEROES, RARITIES, ENEMIES } = data;
+  const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
+  const { HEROES, RARITIES, ENEMIES, WORLDS, BOSSES } = data;
+  const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, glow } = draw;
   const T = combat.TUNING;
 
   const VIEW_W = 1280;
   const VIEW_H = 720;
   const GROUND_Y = 610; // screen y of world y = 0
   const FACTORS = [0.2, 0.5, 1.0]; // camera factor of sky/mountains, trees, foreground
-  const INK = '#1b1420';
-  const RED = '#ff2a1a';
 
   // ---------- pure helpers ----------
 
@@ -27,131 +27,46 @@
     return RARITIES[Math.max(0, r)].color;
   }
 
-  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-  const lerp = (a, b, k) => a + (b - a) * k;
+  // ---------- scenery (3 parallax layers, coloured by the world's palette) ----------
 
-  // Deterministic hash of two integers -> [0, 1). jit() maps it to [-1, 1).
-  function hash(a, b) {
-    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263);
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-  }
-  const jit = (a, b) => hash(a, b) * 2 - 1;
-
-  function mix(c, d, k) {
-    const a = parseInt(c.slice(1), 16);
-    const b = parseInt(d.slice(1), 16);
-    const ch = (s) => Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k);
-    return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+  // Unknown or missing worlds look like world 1.
+  function paletteOf(world) {
+    return (WORLDS[world - 1] || WORLDS[0]).palette;
   }
 
-  // ---------- hand-drawn pen ----------
-  // A pen carries the entity seed and the red telegraph tint. Every shape is a wobbly polygon with a thick
-  // dark outline plus a thin second sketch line; the wobble re-seeds 6 times a second ("boiling" lines).
-
-  function pen(ctx, seed, t, tint) {
-    return { ctx, seed, n: 0, boil: Math.floor(t * 6) % 3, tint: tint || 0, amp: 1.2 };
-  }
-
-  const col = (P, c) => (P.tint > 0 && c[0] === '#' ? mix(c, RED, P.tint) : c);
-
-  function ellPts(cx, cy, rx, ry, n) {
-    const pts = [];
-    for (let i = 0; i < (n || 10); i++) {
-      const a = (i / (n || 10)) * Math.PI * 2;
-      pts.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]);
+  // The hue the enemies of a battle are mixed with: a boss wears its own row's tint, everything else the world's.
+  function hueOf(e, world) {
+    if (e.phase !== undefined) {
+      const row = BOSSES.find((x) => x.id === e.bossId);
+      return row ? row.tint : null;
     }
-    return pts;
+    return (WORLDS[world - 1] || WORLDS[0]).enemyTint;
   }
-
-  function tracePath(ctx, pts, seed, amp, sharp) {
-    const p = pts.map((q, i) => [q[0] + jit(seed, i * 2) * amp, q[1] + jit(seed, i * 2 + 1) * amp]);
-    const n = p.length;
-    ctx.beginPath();
-    if (sharp) {
-      ctx.moveTo(p[0][0], p[0][1]);
-      for (let i = 1; i < n; i++) ctx.lineTo(p[i][0], p[i][1]);
-    } else {
-      ctx.moveTo((p[0][0] + p[n - 1][0]) / 2, (p[0][1] + p[n - 1][1]) / 2);
-      for (let i = 0; i < n; i++) {
-        const a = p[i];
-        const c = p[(i + 1) % n];
-        ctx.quadraticCurveTo(a[0], a[1], (a[0] + c[0]) / 2, (a[1] + c[1]) / 2);
-      }
-    }
-    ctx.closePath();
-  }
-
-  function shape(P, pts, fill, sharp) {
-    const ctx = P.ctx;
-    const seed = P.seed * 131 + P.n++ + P.boil * 7919;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    tracePath(ctx, pts, seed, P.amp, sharp);
-    ctx.fillStyle = col(P, fill);
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
-    tracePath(ctx, pts, seed + 5003, P.amp * 1.6, sharp);
-    ctx.strokeStyle = 'rgba(27,20,32,0.45)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  }
-
-  const ell = (P, cx, cy, rx, ry, fill) => shape(P, ellPts(cx, cy, rx, ry), fill);
-
-  function limb(P, x1, y1, x2, y2, w, fill) {
-    const c = P.ctx;
-    const s = P.seed * 131 + P.n++ + P.boil * 7919;
-    const j = (i) => jit(s, i) * P.amp;
-    c.lineCap = 'round';
-    c.beginPath();
-    c.moveTo(x1 + j(0), y1 + j(1));
-    c.lineTo(x2 + j(2), y2 + j(3));
-    c.strokeStyle = INK;
-    c.lineWidth = w + 5;
-    c.stroke();
-    c.strokeStyle = col(P, fill);
-    c.lineWidth = w;
-    c.stroke();
-  }
-
-  function glow(ctx, x, y, r, color, alpha) {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, color);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    ctx.globalAlpha = 1;
-  }
-
-  // ---------- scenery (3 parallax layers) ----------
 
   // Calls fn(k, wx) for every cell of width `cell` that is visible with the layer scrolled by `off`.
   function eachCell(off, cell, fn) {
     for (let k = Math.floor((-off - 150) / cell); k * cell + off < VIEW_W + 150; k++) fn(k, k * cell + off);
   }
 
-  function haze(ctx, h, alpha) {
+  function haze(ctx, pal, h, alpha) {
+    const [r, g0, b] = [1, 3, 5].map((i) => parseInt(pal.haze.slice(i, i + 2), 16));
     const g = ctx.createLinearGradient(0, GROUND_Y - h, 0, GROUND_Y);
-    g.addColorStop(0, 'rgba(244,176,122,0)');
-    g.addColorStop(1, `rgba(244,176,122,${alpha})`);
+    g.addColorStop(0, `rgba(${r},${g0},${b},0)`);
+    g.addColorStop(1, `rgba(${r},${g0},${b},${alpha})`);
     ctx.fillStyle = g;
     ctx.fillRect(-20, GROUND_Y - h, VIEW_W + 40, h);
   }
 
-  function drawLayer0(ctx, cameraX, t) {
+  function drawLayer0(ctx, pal, cameraX, t) {
     const off = parallaxOffset(cameraX, 0);
     const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-    sky.addColorStop(0, '#2b2760');
-    sky.addColorStop(0.55, '#8a5c9e');
-    sky.addColorStop(1, '#f2b07a');
+    sky.addColorStop(0, pal.sky[0]);
+    sky.addColorStop(0.55, pal.sky[1]);
+    sky.addColorStop(1, pal.sky[2]);
     ctx.fillStyle = sky;
     ctx.fillRect(-20, -20, VIEW_W + 40, VIEW_H + 40);
-    glow(ctx, 900 + off, 230, 190, '#ffe2a0', 0.7);
-    ctx.fillStyle = '#fff1c4';
+    glow(ctx, 900 + off, 230, 190, pal.sunGlow, 0.7);
+    ctx.fillStyle = pal.sun;
     ctx.beginPath();
     ctx.arc(900 + off, 230, 46, 0, Math.PI * 2);
     ctx.fill();
@@ -161,44 +76,44 @@
       const P = pen(ctx, 500 + i, 0, 0);
       P.amp = 2;
       const y = 80 + hash(i, 2) * 170;
-      ell(P, x, y, 70, 16, 'rgba(255,230,230,0.55)');
-      ell(P, x + 28, y - 12, 38, 14, 'rgba(255,230,230,0.55)');
+      ell(P, x, y, 70, 16, pal.cloud);
+      ell(P, x + 28, y - 12, 38, 14, pal.cloud);
     }
     // far mountain ridge: peaks every 260px with hashed heights
     eachCell(off, 260, (k, wx) => {
       const P = pen(ctx, 100 + k, 0, 0);
       const peak = 190 + hash(k, 3) * 150;
       const x = wx + hash(k, 4) * 60;
-      shape(P, [[x - 190, GROUND_Y - 40], [x - 20, GROUND_Y - peak], [x + 190, GROUND_Y - 40]], '#7566ad', true);
-      shape(P, [[x - 52, GROUND_Y - peak + 56], [x - 20, GROUND_Y - peak], [x + 18, GROUND_Y - peak + 52], [x, GROUND_Y - peak + 40]], '#f4ecff', true);
+      shape(P, [[x - 190, GROUND_Y - 40], [x - 20, GROUND_Y - peak], [x + 190, GROUND_Y - 40]], pal.mountain, true);
+      shape(P, [[x - 52, GROUND_Y - peak + 56], [x - 20, GROUND_Y - peak], [x + 18, GROUND_Y - peak + 52], [x, GROUND_Y - peak + 40]], pal.peak, true);
     });
-    haze(ctx, 170, 0.45); // depth: mist between the far and middle layers
+    haze(ctx, pal, 170, 0.45); // depth: mist between the far and middle layers
   }
 
-  function drawLayer1(ctx, cameraX) {
+  function drawLayer1(ctx, pal, cameraX) {
     const off = parallaxOffset(cameraX, 1);
-    ctx.fillStyle = '#183230';
+    ctx.fillStyle = pal.hill;
     ctx.fillRect(-20, GROUND_Y - 36, VIEW_W + 40, 60);
     eachCell(off, 96, (k, wx) => {
       const P = pen(ctx, 900 + k, 0, 0);
       const x = wx + hash(k, 5) * 50;
       const h = 130 + hash(k, 6) * 120;
       const dark = hash(k, 7) < 0.5;
-      shape(P, [[x - 5, GROUND_Y], [x - 5, GROUND_Y - 36], [x + 5, GROUND_Y - 36], [x + 5, GROUND_Y]], '#4a3328', true);
+      shape(P, [[x - 5, GROUND_Y], [x - 5, GROUND_Y - 36], [x + 5, GROUND_Y - 36], [x + 5, GROUND_Y]], pal.trunk, true);
       for (let tier = 0; tier < 3; tier++) {
         const w = 44 - tier * 10;
         const y = GROUND_Y - 30 - (h * tier) / 3.4;
-        shape(P, [[x - w, y], [x, y - h / 2.6], [x + w, y]], dark ? '#1f4440' : '#285550', true);
+        shape(P, [[x - w, y], [x, y - h / 2.6], [x + w, y]], dark ? pal.treeDark : pal.treeLight, true);
       }
     });
-    haze(ctx, 110, 0.16);
+    haze(ctx, pal, 110, 0.16);
   }
 
-  function drawLayer2(ctx, cameraX) {
+  function drawLayer2(ctx, pal, cameraX) {
     const off = parallaxOffset(cameraX, 2);
     const dirt = ctx.createLinearGradient(0, GROUND_Y, 0, VIEW_H);
-    dirt.addColorStop(0, '#6d4a32');
-    dirt.addColorStop(1, '#2e1d17');
+    dirt.addColorStop(0, pal.dirt[0]);
+    dirt.addColorStop(1, pal.dirt[1]);
     ctx.fillStyle = dirt;
     ctx.fillRect(-20, GROUND_Y, VIEW_W + 40, VIEW_H - GROUND_Y + 20);
     // grass edge: a jagged strip of blades whose height is hashed from the world cell
@@ -210,7 +125,7 @@
     });
     ctx.lineTo(VIEW_W + 40, GROUND_Y + 8);
     ctx.closePath();
-    ctx.fillStyle = '#55a645';
+    ctx.fillStyle = pal.grass;
     ctx.fill();
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3;
@@ -219,15 +134,16 @@
       const P = pen(ctx, 1500 + k, 0, 0);
       const x = wx + hash(k, 9) * 50;
       const y = GROUND_Y + 30 + hash(k, 10) * 60;
-      if (hash(k, 11) < 0.5) ell(P, x, y, 9 + hash(k, 12) * 8, 5, '#8a7f78');
-      else ell(P, x, y, 3, 3, hash(k, 13) < 0.5 ? '#f0d25a' : '#e87aa0');
+      if (hash(k, 11) < 0.5) ell(P, x, y, 9 + hash(k, 12) * 8, 5, pal.pebble);
+      else ell(P, x, y, 3, 3, pal.flowers[hash(k, 13) < 0.5 ? 0 : 1]);
     });
   }
 
-  function drawScenery(ctx, cameraX, t) {
-    drawLayer0(ctx, cameraX, t);
-    drawLayer1(ctx, cameraX);
-    drawLayer2(ctx, cameraX);
+  function drawScenery(ctx, world, cameraX, t) {
+    const pal = paletteOf(world);
+    drawLayer0(ctx, pal, cameraX, t);
+    drawLayer1(ctx, pal, cameraX);
+    drawLayer2(ctx, pal, cameraX);
   }
 
   function drawOverlay(ctx) {
@@ -245,8 +161,8 @@
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
 
-  function drawBackdrop(ctx, t) {
-    drawScenery(ctx, 400 + t * 18, t);
+  function drawBackdrop(ctx, t, world = 1) {
+    drawScenery(ctx, world, 400 + t * 18, t);
     drawOverlay(ctx);
   }
 
@@ -578,7 +494,7 @@
     };
     if (winding) drawWarning(ctx, e, def, t);
     const tint = winding ? 0.3 + 0.4 * (0.5 + 0.5 * Math.sin(t * 28)) : 0;
-    const P = pen(ctx, 40 + e.id, t, tint);
+    const P = pen(ctx, 40 + e.id, t, tint, hueOf(e, b.world));
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.beginPath();
     ctx.ellipse(e.x, GROUND_Y + 2, bd.hw + 4, 7, 0, 0, Math.PI * 2);
@@ -764,7 +680,7 @@
     const [sx, sy] = shakeOf(b, t);
     ctx.save();
     ctx.translate(sx, sy);
-    drawScenery(ctx, cameraX, t);
+    drawScenery(ctx, b.world, cameraX, t);
     ctx.translate(parallaxOffset(cameraX, 2), 0); // from here on: world x, ground at GROUND_Y
     for (const e of b.enemies) if (e.state !== 'dead') drawEnemy(ctx, b, e, t);
     drawHero(ctx, b, t, skin === undefined ? null : skin);
@@ -774,6 +690,6 @@
     drawOverlay(ctx);
   }
 
-  SH.art = { VIEW_W, VIEW_H, GROUND_Y, parallaxOffset, rarityColor, drawBattle, drawBackdrop, resetEffects };
+  SH.art = { VIEW_W, VIEW_H, GROUND_Y, parallaxOffset, rarityColor, drawBattle, drawBackdrop, paletteOf, resetEffects };
   if (typeof module !== 'undefined') module.exports = SH.art;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
