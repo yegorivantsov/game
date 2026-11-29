@@ -193,27 +193,32 @@ async function scenarioBadSave(browser) {
   await page.context().close();
 }
 
+// D stays physically held through blur and resume (the browser would never deliver the release of a key
+// let go while the window is in the background), so only the game's own key clearing can stop the hero.
 async function scenarioBlur(browser) {
   const page = await openPage(browser);
   await startLevel1(page, 0);
+  const s0 = await state(page);
   await page.keyboard.down('KeyD');
   await sleep(300);
+  const s1 = await state(page);
+  check(s1.heroX > s0.heroX + 20, `positive control: holding D should move the hero (x ${s0.heroX} -> ${s1.heroX})`);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await sleep(100);
   const p1 = await state(page);
   check(p1.paused, 'losing window focus should pause the battle');
   await sleep(400);
   check((await state(page)).time === p1.time, 'battle time must not advance while paused');
-  await page.keyboard.up('KeyD'); // a blurred page would not see this release anyway
-  await page.keyboard.press('Escape'); // resume
+  await page.keyboard.press('Escape'); // resume, with D still held down
   await sleep(100);
   const p2 = await state(page);
   check(!p2.paused, 'Esc should resume the battle');
   await sleep(600);
   const p3 = await state(page);
   check(p3.time > p2.time, 'battle should run again after resume');
-  check(Math.abs(p3.heroX - p2.heroX) < 25, `a key stayed stuck after resume (hero moved ${Math.round(p3.heroX - p2.heroX)} px)`);
-  summary.push('blur pauses, no stuck keys after resume');
+  check(Math.abs(p3.heroX - p2.heroX) < 25, `a key stayed stuck after resume (hero walked ${Math.round(p3.heroX - p2.heroX)} px)`);
+  await page.keyboard.up('KeyD');
+  summary.push('blur pauses, held D does not stay stuck after resume');
   await page.context().close();
 }
 
