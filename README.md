@@ -36,11 +36,12 @@
 ### Сохранение
 
 Прогресс хранится в браузере (`localStorage`, ключ `shardHeroes.save`). Если очистить данные сайта, прогресс сбросится.
-Перед первой перезаписью повреждённого сохранения старая копия кладётся в ключ `shardHeroes.save.backup`.
+Когда повреждённое или нечитаемое сохранение заменяется новым, старая копия сначала кладётся в ключ `shardHeroes.save.backup` (существующая копия не затирается).
 
 ### Тесты
 
-Нужен свежий Node.js (проверено на 22) (для `npm run e2e` ещё Playwright с Chromium).
+Нужен свежий Node.js (проверено на 22). Для `npm run e2e` (необязательно, играть можно и без него) ещё нужен Playwright с Chromium:
+`npm i --no-save playwright && npx playwright install chromium`.
 
 ```
 npm test                                # юнит-тесты (node --test)
@@ -76,10 +77,10 @@ no build step). It is a demo of a bigger game: 3 heroes, 3 weapon types (sword, 
 Menus: arrows + Enter, or click. Key codes are used, so any keyboard layout works.
 
 **Progress** is saved in the browser (`localStorage`, key `shardHeroes.save`); clearing site data resets it.
-A backup of an unreadable save is kept under `shardHeroes.save.backup`.
+When a damaged or unreadable save is replaced, the old copy is first stored under `shardHeroes.save.backup` (an existing backup is never overwritten).
 
-**Tests:** `npm test`, `npm run sim -- --runs 500 --check`, `npm run e2e` (needs Playwright with Chromium;
-screenshots go to `$SMOKE_SHOTS` or a temp folder).
+**Tests:** `npm test`, `npm run sim -- --runs 500 --check`, `npm run e2e` (optional, not needed to play; setup:
+`npm i --no-save playwright && npx playwright install chromium`; screenshots go to `$SMOKE_SHOTS` or a temp folder).
 
 **Extending:** edit the tables in `js/data.js`. A new hero also needs a `GEAR` entry in `js/art.js` and, for a new
 special move, code in `heroSpecial` (`js/combat.js`). A new enemy needs an `ENEMY_ART` entry and `TUNING` entries
