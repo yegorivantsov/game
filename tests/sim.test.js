@@ -213,3 +213,57 @@ test('the bot dashes away from a meteor or pounce it notices (never from a volle
   const [v, vb] = mk(20, 'volley');
   assert.equal(dashSeen(v, vb, never).dash, false);
 });
+
+// ---------- the bot against the sorcerer's volley ----------
+
+// A phase 1 fight against the Frost Witch (level 20) that can neither kill nor be killed: runs until the sorcerer has
+// started `volleys` volleys and the last one's bolts have flown (2 s later), and counts the times the hero was hurt (in
+// phase 1 only bolts hurt). `profile` is the bot's (reaction, misplay), `rng` its random source.
+function volleyFight(heroId, rng, profile, volleys = 10) {
+  const { botInput } = require('../tools/bot.js');
+  const combat = require('../js/combat.js');
+  const b = combat.createBattle({ heroId, levelIndex: 20, seed: 6 });
+  const boss = b.enemies[0];
+  b.hero.hp = b.hero.maxHp = 1e9;
+  boss.hp = boss.maxHp = 1e9;
+  let started = 0;
+  let wasWinding = false;
+  let hurts = 0;
+  let over = null;
+  for (let i = 0; i < 30 * 600; i++) {
+    combat.stepBattle(b, botInput(b, rng, profile), 1 / 30);
+    const winding = boss.state === 'windup' && boss.attack === 'volley';
+    if (winding && !wasWinding) started += 1;
+    wasWinding = winding;
+    hurts += b.events.filter((e) => e.type === 'hurt').length;
+    if (started === volleys && over === null) over = b.time + 2;
+    if (over !== null && b.time >= over) break;
+  }
+  assert.ok(over !== null, 'the sorcerer threw its volleys');
+  return { started, hurts, time: b.time, heroX: b.hero.x, rng: b.rng };
+}
+
+test('the bot jumps a sorcerer volley in time, whether it fights close up or from afar; misplays and a missed windup are hit', () => {
+  const { PROFILES } = require('../tools/bot.js');
+  const combat = require('../js/combat.js');
+  const never = () => 0.99; // never misplays and never misses a telegraph
+  const hopeless = { reaction: PROFILES.casual.reaction, misplay: 1 }; // misses every telegraph and plays wild every beat
+  // bronn chases the sorcerer to point blank (the bolts are born next to him), lirel shoots from afar
+  for (const heroId of ['bronn', 'lirel']) {
+    const good = volleyFight(heroId, never, PROFILES.casual);
+    const bad = volleyFight(heroId, combat.mulberry32(5), hopeless);
+    assert.equal(good.started, 10);
+    assert.ok(good.hurts <= 3, `${heroId}: ${good.hurts} bolts hit in 10 volleys when the bot reacts`);
+    assert.ok(bad.hurts >= 6 && bad.hurts >= 3 * good.hurts + 3, `${heroId}: ${bad.hurts} hits without the dodge vs ${good.hurts} with it`);
+    // the kid profile (slower, 25 % misplays) is still hit sometimes, but dodges far more than it fails
+    const kid = volleyFight(heroId, combat.mulberry32(11), PROFILES.kid);
+    assert.ok(kid.hurts >= 1 && kid.hurts < bad.hurts, `${heroId}: kid ${kid.hurts} vs hopeless ${bad.hurts}`);
+  }
+});
+
+test('the bot against the sorcerer is deterministic for a seed: same profile and rng, same fight', () => {
+  const { PROFILES } = require('../tools/bot.js');
+  const combat = require('../js/combat.js');
+  const run = () => volleyFight('bronn', combat.mulberry32(21), PROFILES.casual);
+  assert.deepEqual(run(), run());
+});

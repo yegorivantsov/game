@@ -30,6 +30,9 @@ function alive(e) {
 
 // Attacks that are jumped like a spore, not outrun; the meteor and the pounce hit a spot fixed at windup start (e.targetX).
 const JUMPED = new Set(['shockwave', 'volley']);
+// A jump keeps the hero above a bolt (30 px + the hero's hit width) from 0.05 to 0.67 s after it starts. The three bolts
+// take 0.52 s to pass, so it must start 0.05-0.14 s before the first bolt makes contact: aim for the middle.
+const VOLLEY_LEAD = 0.09;
 const SPOT_ATTACK = { meteor: TUNING.METEOR_RADIUS, pounce: TUNING.POUNCE_RADIUS };
 
 // Where an enemy attack that is being wound up will land (its own spot for most, the fixed target for a meteor or pounce).
@@ -90,6 +93,33 @@ function decide(b, m, rng, profile) {
       return input;
     }
   }
+  // A volley: the player knows three bolts follow the windup, VOLLEY_GAP apart, and that one well-timed jump on the spot
+  // clears all of them. The bolts spawn at the sorcerer's front, so a hero standing next to it has no time to react to the
+  // first bolt: the jump is timed from the windup instead, to start (after the reaction delay) VOLLEY_LEAD before the first
+  // bolt arrives. The hero stops walking meanwhile (his stop takes the reaction delay too, so that much walking is
+  // counted in), because walking toward the bolts would bring them in early.
+  const incoming = (p) => p.owner === 'enemy' && p.kind === 'volley' && Math.sign(h.x - p.x) === Math.sign(p.vx);
+  let volleying = b.projectiles.some(incoming); // stands still until the last bolt has gone by
+  for (const e of b.enemies) {
+    if (!alive(e) || e.attack !== 'volley' || m.missed.has(e.id)) continue;
+    const winding = e.state === 'windup';
+    if (!winding && !(e.state === 'attack' && e.volleyLeft > 0)) continue;
+    volleying = true;
+    // seconds until the first bolt reaches the hero: it leaves when the windup ends (the hero's walking until his stop
+    // takes effect counted in); once bolts are flying, the nearest one that is coming at him
+    const front = e.x + e.facing * TUNING.ENEMY_BODY[e.type].hw;
+    const eta = (hx, from) => Math.max(0, Math.abs(hx - from) - TUNING.HERO_HALF_W - TUNING.PROJ_RADIUS) / TUNING.VOLLEY_SPEED;
+    let arrive = Infinity;
+    if (winding) arrive = e.timer + eta(h.x + h.vx * Math.max(0, delay - (e.windupTotal - e.timer)), front);
+    else {
+      for (const p of b.projectiles) {
+        if (incoming(p)) arrive = Math.min(arrive, eta(h.x, p.x));
+      }
+      if (e.volleyLeft === TUNING.VOLLEY_COUNT) arrive = eta(h.x, front); // the first bolt is about to leave
+    }
+    const late = arrive - VOLLEY_LEAD - delay;
+    if (late > -0.03 && late <= 0.03 && h.onGround) input.jump = true;
+  }
   // Spores and shockwaves: jump over one that will reach the hero shortly after the reaction delay.
   for (const p of b.projectiles) {
     if (p.owner !== 'enemy' || Math.sign(h.x - p.x) !== Math.sign(p.vx)) continue;
@@ -117,6 +147,7 @@ function decide(b, m, rng, profile) {
     inRange = dist <= s.reach + hw - 8;
     if (dist > s.reach + hw - 20) move = dir;
   }
+  if (volleying) move = 0;
   if (move === 0 && h.facing !== dir) move = dir; // turn to face the target
   input.right = move > 0;
   input.left = move < 0;
