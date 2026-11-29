@@ -1,14 +1,16 @@
 'use strict';
 // Headless balance simulator (Node only).
-// node tools/sim.js [--runs 500] [--check]
-//   prints first-try win rates (hero x level) with the expected gear, average fight durations
-//   and hits-to-kill for normal enemies; --check exits 1 when a value is outside its band.
+// node tools/sim.js [--world N] [--runs R] [--check]
+//   per world: first-try win rates (hero x stage) with the expected gear, average won-fight durations,
+//   boss averages and hits-to-kill for normal enemies. --check also runs the grind check (tools/grind.js)
+//   and exits 1 when a value is outside its band. No --world: worlds 1-15 (150 runs for world 1, 30 for
+//   the others, which keeps the whole run near two minutes); --world N: 200 runs; --runs R overrides all.
 const data = require('../js/data.js');
 const rules = require('../js/rules.js');
 const economy = require('../js/economy.js');
 const save = require('../js/save.js');
 const combat = require('../js/combat.js');
-const { botInput } = require('./bot.js');
+const { botInput, PROFILES } = require('./bot.js');
 
 const FRAME = 1 / 30;
 const MAX_TIME = 300; // a fight still running after 5 minutes counts as lost
@@ -17,27 +19,45 @@ const BOSS_BAND = [60, 90]; // seconds
 const HITS_BAND = [3, 5];
 
 const HERO_IDS = data.HEROES.map((h) => h.id);
-// World 1 only until the simulator covers every world (Task 3).
-const LEVEL_IDS = data.LEVELS.filter((l) => l.world === 1).map((l) => l.index);
+const WORLDS = [...new Set(data.LEVELS.map((l) => l.world))];
+const USAGE = 'usage: node tools/sim.js [--world 1-15] [--runs N] [--check]';
+const DEFAULT_RUNS = { first: 150, others: 30, single: 200 };
 
-// Starter Normal weapon, no stones; all coins of the previous levels (no chests) spent on hero and
-// weapon upgrades, alternating (hero first). When the next one in turn is too dear, the other is
-// bought if affordable; spending stops when neither is.
-function expectedGear(heroId, levelIndex) {
-  const s = save.defaultSave();
-  economy.selectHero(s, heroId);
-  for (const lv of data.LEVELS) if (lv.index < levelIndex) s.coins += rules.levelCoins(lv.stage, lv.world);
-  const hero = data.HEROES.find((h) => h.id === heroId);
-  const weapon = s.weapons.find((w) => w.type === hero.ownWeapon);
-  s.equippedWeapon = weapon.uid;
-  const buy = [() => economy.upgradeHero(s, heroId), () => economy.upgradeWeapon(s, weapon.uid)];
+// Spends all coins on hero and equipped-weapon upgrades, alternating (hero first). When the next one
+// in turn is too dear, the other is bought if affordable; spending stops when neither is.
+function spendAll(s, heroId) {
+  const buy = [() => economy.upgradeHero(s, heroId), () => economy.upgradeWeapon(s, s.equippedWeapon)];
   let turn = 0;
   for (;;) {
     if (buy[turn]().ok) turn = 1 - turn;
     else if (!buy[1 - turn]().ok) break;
   }
+}
+
+// The save of a player who cleared every level below levelIndex once, in order: the hero's own Normal
+// starter weapon, no chests, no stones; each level pays its coins, each boss level its (minimum-rarity)
+// boss weapon, and all coins are spent after every level.
+function expectedSave(heroId, levelIndex) {
+  const s = save.defaultSave();
+  economy.selectHero(s, heroId);
+  const hero = data.HEROES.find((h) => h.id === heroId);
+  s.equippedWeapon = s.weapons.find((w) => w.type === hero.ownWeapon).uid;
+  for (const lv of data.LEVELS) {
+    if (lv.index >= levelIndex) break;
+    s.coins += rules.levelCoins(lv.stage, lv.world);
+    if (lv.boss) economy.grantBossWeapon(s, lv.world, () => 0);
+    spendAll(s, heroId);
+  }
+  return s;
+}
+
+function gearOf(s) {
   const loadout = economy.battleLoadout(s);
   return { heroLevel: loadout.heroLevel, weapon: loadout.weapon };
+}
+
+function expectedGear(heroId, levelIndex) {
+  return gearOf(expectedSave(heroId, levelIndex));
 }
 
 function mixSeed(seed) {
@@ -45,17 +65,19 @@ function mixSeed(seed) {
 }
 
 // One first-try fight driven by the bot. Returns the result and the battle time it took.
-function simulate(heroId, levelIndex, gear, seed) {
+// opts.profile picks the bot (casual by default), opts.deaths the mercy level (0 by default).
+function simulate(heroId, levelIndex, gear, seed, opts = {}) {
+  const profile = opts.profile || PROFILES.casual;
   const b = combat.createBattle({
     heroId,
     levelIndex,
     heroLevel: gear.heroLevel,
     weapon: gear.weapon,
-    deaths: 0,
+    deaths: opts.deaths || 0,
     seed,
   });
   const rng = combat.mulberry32(mixSeed(seed));
-  while (b.status === 'running' && b.time < MAX_TIME) combat.stepBattle(b, botInput(b, rng), FRAME);
+  while (b.status === 'running' && b.time < MAX_TIME) combat.stepBattle(b, botInput(b, rng, profile), FRAME);
   return { result: b.status === 'won' ? 'won' : 'lost', time: b.time };
 }
 
@@ -69,7 +91,7 @@ function hitsToKill(heroId, levelIndex, gear, enemyId) {
   const hp = rules.enemyStats(
     data.ENEMIES.find((e) => e.id === enemyId),
     rules.stageOf(levelIndex),
-    rules.worldOf(levelIndex)
+    rules.worldOf(levelIndex),
   ).hp;
   const mults = combat.TUNING.COMBO_MULTS;
   let dealt = 0;
@@ -78,34 +100,54 @@ function hitsToKill(heroId, levelIndex, gear, enemyId) {
   return n;
 }
 
-function pct(x) {
-  return `${Math.round(x * 100)}%`.padStart(5);
+const pct = (x) => `${Math.round(x * 100)}%`.padStart(5);
+
+// -> {worlds, runsFor(world), check} or {error}
+function parseArgs(argv) {
+  let world = null;
+  let runs = null;
+  let check = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--check') check = true;
+    else if (a === '--world' || a === '--runs') {
+      const v = argv[++i];
+      if (v === undefined || !/^\d+$/.test(v)) return { error: `${a} needs a whole number` };
+      if (a === '--world') world = Number(v);
+      else runs = Number(v);
+    } else return { error: `unknown argument ${a}` };
+  }
+  if (world !== null && !WORLDS.includes(world)) return { error: `--world must be 1-${WORLDS.length}` };
+  if (runs !== null && runs < 1) return { error: '--runs must be at least 1' };
+  const runsFor = (w) => {
+    if (runs !== null) return runs;
+    if (world !== null) return DEFAULT_RUNS.single;
+    return w === 1 ? DEFAULT_RUNS.first : DEFAULT_RUNS.others;
+  };
+  return { worlds: world === null ? WORLDS.slice() : [world], runsFor, check };
 }
 
-function main(argv) {
-  const i = argv.indexOf('--runs');
-  const runs = i >= 0 ? Number(argv[i + 1]) : 500;
-  if (!(Number.isInteger(runs) && runs > 0)) {
-    console.error('usage: node tools/sim.js [--runs N] [--check]');
-    return 2;
-  }
-  const check = argv.includes('--check');
-  const problems = [];
-  const bossLevel = data.LEVELS.find((l) => l.boss).index;
-  const normals = [...new Set(data.LEVELS.flatMap((l) => l.waves.flat().map((g) => g.enemy)))];
+function median(xs) {
+  const sorted = xs.slice().sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
 
-  console.log(`First-try win rate with expected gear (${runs} runs each); avg duration of won fights`);
-  console.log('hero    ' + LEVEL_IDS.map((l) => `     L${l}       `).join(''));
+// Prints one world's tables and returns {medianWin, bossTimes, problems}.
+function reportWorld(world, runs) {
+  const levels = data.LEVELS.filter((l) => l.world === world);
+  const problems = [];
   const rates = [];
   const bossTimes = [];
+  console.log(`\nWorld ${world}: first-try win rate with expected gear (${runs} runs each); avg won-fight time`);
+  console.log('hero    ' + levels.map((l) => `     S${l.stage}        `).join(''));
   for (const heroId of HERO_IDS) {
     let line = heroId.padEnd(8);
-    for (const lv of LEVEL_IDS) {
-      const gear = expectedGear(heroId, lv);
+    for (const lv of levels) {
+      const gear = expectedGear(heroId, lv.index);
       let wins = 0;
       let wonTime = 0;
       for (let seed = 1; seed <= runs; seed++) {
-        const r = simulate(heroId, lv, gear, seed);
+        const r = simulate(heroId, lv.index, gear, seed);
         if (r.result === 'won') {
           wins++;
           wonTime += r.time;
@@ -114,34 +156,75 @@ function main(argv) {
       const rate = wins / runs;
       const avg = wins ? wonTime / wins : NaN;
       rates.push(rate);
-      if (lv === bossLevel) bossTimes.push(avg);
+      if (lv.boss) bossTimes.push(avg);
       line += `${pct(rate)} ${(avg.toFixed(0) + 's').padStart(5)}    `;
-      if (rate < WIN_BAND[0] || rate > WIN_BAND[1]) problems.push(`${heroId} L${lv} win rate ${pct(rate).trim()}`);
-      if (lv === bossLevel && !(avg >= BOSS_BAND[0] && avg <= BOSS_BAND[1])) {
-        problems.push(`${heroId} boss fight ${avg.toFixed(1)}s outside ${BOSS_BAND[0]}-${BOSS_BAND[1]}s`);
+      if (rate < WIN_BAND[0] || rate > WIN_BAND[1]) {
+        problems.push(`W${world} ${heroId} S${lv.stage} win rate ${pct(rate).trim()}`);
+      }
+      if (lv.boss && !(avg >= BOSS_BAND[0] && avg <= BOSS_BAND[1])) {
+        problems.push(`W${world} ${heroId} boss fight ${avg.toFixed(1)}s outside ${BOSS_BAND[0]}-${BOSS_BAND[1]}s`);
       }
     }
     console.log(line);
   }
-  const sorted = rates.slice().sort((a, b) => a - b);
-  console.log(`median win rate ${pct(sorted[Math.floor(sorted.length / 2)]).trim()}`);
+  const medianWin = median(rates);
+  console.log(`median win rate ${pct(medianWin).trim()}`);
   console.log(`boss fight avg ${bossTimes.map((t) => t.toFixed(1) + 's').join(' / ')} (${HERO_IDS.join(' / ')})`);
 
-  console.log('\nHits to kill a normal enemy with expected gear (min-max over levels 1-4)');
+  const normalLevels = levels.filter((l) => !l.boss);
+  const normals = [...new Set(normalLevels.flatMap((l) => l.waves.flat().map((g) => g.enemy)))];
+  console.log(`Hits to kill a normal enemy (min-max over stages 1-4)`);
   for (const heroId of HERO_IDS) {
     const parts = normals.map((enemyId) => {
-      const hits = LEVEL_IDS.filter((lv) => lv !== bossLevel).map((lv) =>
-        hitsToKill(heroId, lv, expectedGear(heroId, lv), enemyId)
-      );
+      const hits = normalLevels.map((lv) => hitsToKill(heroId, lv.index, expectedGear(heroId, lv.index), enemyId));
       const lo = Math.min(...hits);
       const hi = Math.max(...hits);
-      if (lo < HITS_BAND[0] || hi > HITS_BAND[1]) problems.push(`${heroId} kills ${enemyId} in ${lo}-${hi} hits`);
+      if (lo < HITS_BAND[0] || hi > HITS_BAND[1])
+        problems.push(`W${world} ${heroId} kills ${enemyId} in ${lo}-${hi} hits`);
       return `${enemyId} ${lo}-${hi}`;
     });
     console.log(`${heroId.padEnd(8)}${parts.join('   ')}`);
   }
+  return { medianWin, bossTimes, problems };
+}
 
-  if (check) {
+function main(argv) {
+  const args = parseArgs(argv);
+  if (args.error) {
+    console.error(`${args.error}\n${USAGE}`);
+    return 2;
+  }
+  const started = Date.now(); // wall time is only printed, never used by the simulation
+  const problems = [];
+  const summary = [];
+  for (const world of args.worlds) {
+    const r = reportWorld(world, args.runsFor(world));
+    problems.push(...r.problems);
+    const boss = r.bossTimes.map((t) => t.toFixed(0)).join('/');
+    summary.push(
+      `world ${String(world).padStart(2)}  median win ${pct(r.medianWin).trim().padStart(4)}  boss s ${boss}  problems ${r.problems.length}`,
+    );
+  }
+  if (args.check) {
+    const grind = require('./grind.js'); // lazy: grind.js requires this file
+    console.log(
+      `\nGrind check: kid bot, boss at the mercy floor, replays of levels 1-4 until ${grind.GRIND_TARGET * 100}% wins`,
+    );
+    console.log('replays (boss win rate) per hero: ' + HERO_IDS.join(' / '));
+    const g = grind.grindTable(args.worlds, HERO_IDS);
+    for (const world of args.worlds) {
+      const rows = g.rows.filter((r) => r.world === world);
+      console.log(
+        `world ${String(world).padStart(2)}  ` + rows.map((r) => `${r.replays} (${pct(r.winRate).trim()})`).join('  '),
+      );
+    }
+    problems.push(...g.problems);
+    console.log(`grind problems ${g.problems.length}`);
+  }
+  console.log('\nSummary');
+  for (const line of summary) console.log(line);
+  console.log(`\nelapsed ${Math.round((Date.now() - started) / 1000)} s`);
+  if (args.check) {
     if (problems.length) {
       console.log('\nCHECK FAILED:\n  ' + problems.join('\n  '));
       return 1;
@@ -151,6 +234,7 @@ function main(argv) {
   return 0;
 }
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
+module.exports = { expectedSave, spendAll, gearOf, expectedGear, simulate, runFight, hitsToKill, parseArgs, main };
 
-module.exports = { expectedGear, runFight, simulate, hitsToKill, main };
+// Exports come first: grind.js requires this file back while main runs.
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
