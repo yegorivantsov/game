@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const save = require('../js/save.js');
+const { HEROES, WEAPONS } = require('../js/data.js');
 
 function memoryStorage(initial) {
   const map = new Map(initial ? Object.entries(initial) : []);
@@ -13,35 +14,48 @@ function memoryStorage(initial) {
   };
 }
 
-test('default has 3 unlocked heroes and 3 Normal weapons', () => {
+test('default unlocks every hero and owns one Normal weapon per type', () => {
   const d = save.defaultSave();
-  assert.equal(d.version, 1);
+  assert.equal(d.version, 2);
   assert.equal(d.coins, 0);
-  assert.deepEqual(d.unlocked, ['lirel', 'merlon', 'bronn']);
-  assert.equal(d.weapons.length, 3);
+  assert.deepEqual(
+    d.unlocked,
+    HEROES.map((h) => h.id),
+  );
+  assert.deepEqual(Object.keys(d.heroes), HEROES.map((h) => h.id));
+  for (const h of HEROES) assert.deepEqual(d.heroes[h.id], { level: 0 });
+  assert.equal(d.weapons.length, WEAPONS.length);
   assert.deepEqual(
     d.weapons.map((w) => w.uid),
-    ['w1', 'w2', 'w3'],
+    WEAPONS.map((_, i) => `w${i + 1}`),
   );
-  assert.deepEqual(d.weapons.map((w) => w.type).sort(), ['bow', 'staff', 'sword']);
+  assert.deepEqual(
+    d.weapons.map((w) => w.type),
+    WEAPONS.map((w) => w.type),
+  );
   for (const w of d.weapons) {
     assert.equal(w.rarity, 0);
     assert.equal(w.level, 0);
     assert.deepEqual(w.stones, []);
   }
-  assert.equal(d.progress.highestLevel, 1);
-  assert.ok(d.weapons.some((w) => w.uid === d.equippedWeapon));
+  assert.equal(d.nextUid, WEAPONS.length + 1);
+  assert.deepEqual(d.progress, { highestLevel: 1, deaths: {}, complete: false });
+  assert.equal(d.progress.complete, false);
+  assert.equal(d.selectedHero, 'lirel');
+  const equipped = d.weapons.find((w) => w.uid === d.equippedWeapon);
+  assert.equal(equipped.type, 'bow', "Lirel's own weapon is equipped");
+  assert.equal(equipped.type, HEROES[0].ownWeapon);
   assert.ok(d.unlocked.includes(d.selectedHero));
   assert.equal(save.KEY, 'shardHeroes.save');
-  assert.equal(save.VERSION, 1);
+  assert.equal(save.VERSION, 2);
 });
 
 test('defaultSave returns independent copies', () => {
   const a = save.defaultSave();
   a.weapons.push({ uid: 'x' });
   a.unlocked.length = 0;
-  assert.equal(save.defaultSave().weapons.length, 3);
-  assert.equal(save.defaultSave().unlocked.length, 3);
+  assert.equal(save.defaultSave().weapons.length, WEAPONS.length);
+  assert.equal(save.defaultSave().unlocked.length, HEROES.length);
 });
 
 test('write then load round-trips', () => {
@@ -68,13 +82,64 @@ test('non-object JSON -> default', () => {
 });
 
 test('wrong version -> default', () => {
-  const raw = JSON.stringify({ version: 2, coins: 999 });
+  const raw = JSON.stringify({ version: 99, coins: 999 });
   const store = save.createStore(memoryStorage({ [save.KEY]: raw }));
   assert.deepEqual(store.load(), save.defaultSave());
 });
 
+test('future, zero, string and missing versions load the default', () => {
+  for (const version of [3, 99, 0, '1', undefined]) {
+    const raw = JSON.stringify({ version, coins: 999, selectedHero: 'bronn' });
+    const store = save.createStore(memoryStorage({ [save.KEY]: raw }));
+    assert.deepEqual(store.load(), save.defaultSave(), String(version));
+  }
+});
+
+test('a v1 save loads as v2 and keeps everything', () => {
+  const v1 = {
+    version: 1,
+    coins: 345,
+    heroes: { lirel: { level: 4 }, merlon: { level: 0 }, bronn: { level: 2 } },
+    unlocked: ['lirel', 'merlon', 'bronn'],
+    selectedHero: 'bronn',
+    weapons: [
+      { uid: 'w1', type: 'sword', rarity: 0, level: 0, stones: [] },
+      { uid: 'w2', type: 'bow', rarity: 0, level: 0, stones: [] },
+      { uid: 'w3', type: 'staff', rarity: 0, level: 0, stones: [] },
+      { uid: 'w7', type: 'bow', rarity: 4, level: 5, stones: ['s8'] },
+    ],
+    stones: [{ uid: 's8', stat: 'damage', rarity: 3 }],
+    skins: [{ uid: 'k9', rarity: 2 }],
+    equippedSkin: 'k9',
+    equippedWeapon: 'w7',
+    progress: { highestLevel: 5, deaths: { 5: 2 } },
+    pity: 4,
+    muted: true,
+    nextUid: 10,
+  };
+  const raw = JSON.stringify(v1);
+  const loaded = save.createStore(memoryStorage({ [save.KEY]: raw })).load();
+  assert.equal(loaded.version, 2);
+  for (const k of Object.keys(v1)) {
+    if (k !== 'version') assert.deepEqual(loaded[k], v1[k], k);
+  }
+  assert.equal(loaded.progress.deaths[5], 2);
+});
+
+test('migrate: v1 -> v2 copy, v2 as is, anything else null', () => {
+  const v1 = { version: 1, coins: 5 };
+  const m = save.migrate(v1);
+  assert.deepEqual(m, { version: 2, coins: 5 });
+  assert.equal(v1.version, 1, 'the input is not mutated');
+  const v2 = save.defaultSave();
+  assert.deepEqual(save.migrate(v2), v2);
+  for (const bad of [{ version: 3 }, { version: 0 }, { version: '1' }, {}, null, 42, 'x', [], undefined]) {
+    assert.equal(save.migrate(bad), null, JSON.stringify(bad));
+  }
+});
+
 test('missing fields are filled from default', () => {
-  const raw = JSON.stringify({ version: 1, coins: 5 });
+  const raw = JSON.stringify({ version: 2, coins: 5 });
   const loaded = save.createStore(memoryStorage({ [save.KEY]: raw })).load();
   const expected = save.defaultSave();
   expected.coins = 5;
@@ -82,7 +147,7 @@ test('missing fields are filled from default', () => {
 });
 
 test('fields with the wrong type fall back to default', () => {
-  const raw = JSON.stringify({ version: 1, coins: 'lots', weapons: 'nope', progress: null });
+  const raw = JSON.stringify({ version: 2, coins: 'lots', weapons: 'nope', progress: null });
   const loaded = save.createStore(memoryStorage({ [save.KEY]: raw })).load();
   assert.deepEqual(loaded, save.defaultSave());
 });

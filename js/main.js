@@ -104,7 +104,8 @@
   }
 
   function loadGame() {
-    const problem = flow.saveProblem(storage, SH.save.KEY, SH.save.VERSION);
+    const problem = flow.saveProblem(storage, SH.save.KEY, [1, SH.save.VERSION]);
+    const migrated = !problem && flow.storedVersion(storage, SH.save.KEY) === 1;
     let raw = null;
     try {
       raw = storage ? storage.getItem(SH.save.KEY) : null;
@@ -113,9 +114,10 @@
     }
     const r = flow.repairSave(store.load());
     app.save = r.save;
-    // The first persist() replaces a damaged/repaired stored save: keep the original under the backup key.
-    backupRaw = flow.backupCandidate(problem, r.repaired, raw);
+    // The first persist() replaces a damaged/repaired/migrated stored save: keep the original under the backup key.
+    backupRaw = flow.backupCandidate(problem, r.repaired || migrated, raw);
     if (problem) app.notice = 'The saved game was unreadable, so a new one was started.';
+    else if (migrated) app.notice = 'Your saved game was updated for the 15 worlds.';
     else if (r.repaired) app.notice = 'Some damaged save data was repaired.';
     audio.setMuted(app.save.muted);
     app.muted = audio.muted;

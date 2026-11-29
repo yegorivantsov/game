@@ -183,7 +183,7 @@ async function scenarioBadSave(browser) {
   const BACKUP = `${KEY}.backup`;
   const cases = [
     ['{bad json', 'unreadable JSON'],
-    [JSON.stringify({ version: 2, coins: 777, heroes: {} }), 'wrong-version save'],
+    [JSON.stringify({ version: 99, coins: 777, heroes: {} }), 'wrong-version save'],
   ];
   for (const [raw, label] of cases) {
     const page = await openPage(browser);
@@ -201,7 +201,7 @@ async function scenarioBadSave(browser) {
     await page.waitForFunction(() => window.SH.app.screen === 'hub');
     const stored = await page.evaluate(([k, b]) => ({ save: localStorage.getItem(k), backup: localStorage.getItem(b) }), [KEY, BACKUP]);
     check(stored.backup === raw, `${label}: ${BACKUP} should hold the original string, got ${JSON.stringify(stored.backup)}`);
-    check(stored.save !== raw && JSON.parse(stored.save).version === 1, `${label}: the stored save should now be a valid fresh one`);
+    check(stored.save !== raw && JSON.parse(stored.save).version === 2, `${label}: the stored save should now be a valid fresh one`);
     summary.push(`${label} falls back to a default game and is backed up`);
     await page.context().close();
   }

@@ -356,7 +356,7 @@ test('winning level 75 sets complete and keeps highestLevel 75', () => {
   const t = defaultSave();
   const r2 = economy.grantLevelReward(t, 5, zero);
   assert.equal(r2.complete, false);
-  assert.equal(t.progress.complete, undefined);
+  assert.equal(t.progress.complete, false);
 });
 
 test('grantLevelReward(save, 76) is refused and leaves the save unchanged', () => {

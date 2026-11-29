@@ -45,11 +45,18 @@
         : [];
     }
     save.coins = Math.max(0, Math.floor(save.coins));
+    // Every hero is unlocked from the start (v2); a v1 save only knew the first three.
     save.unlocked = save.unlocked.filter((id) => heroDef(id));
-    if (!save.unlocked.length) save.unlocked = HEROES.map((h) => h.id);
+    for (const h of HEROES) if (!save.unlocked.includes(h.id)) save.unlocked.push(h.id);
     for (const h of HEROES) {
       const entry = save.heroes[h.id];
       save.heroes[h.id] = { level: clampInt(isObj(entry) ? entry.level : 0, 0, rules.MAX_LEVEL, 0) };
+    }
+    // At least one weapon of every type, so a hero is never without his own (and a v1 save gains the new types).
+    for (const w of WEAPONS) {
+      if (!save.weapons.some((x) => x.type === w.type)) {
+        save.weapons.push({ uid: economy.freshUid(save, 'w'), type: w.type, rarity: 0, level: 0, stones: [] });
+      }
     }
     if (!save.unlocked.includes(save.selectedHero)) save.selectedHero = save.unlocked[0];
     if (!save.weapons.some((w) => w.uid === save.equippedWeapon)) {
@@ -58,29 +65,45 @@
       save.equippedWeapon = pick ? pick.uid : null;
     }
     if (save.equippedSkin !== null && !save.skins.some((k) => k.uid === save.equippedSkin)) save.equippedSkin = null;
-    if (!isObj(save.progress)) save.progress = { highestLevel: 1, deaths: {} };
+    if (!isObj(save.progress)) save.progress = { highestLevel: 1, deaths: {}, complete: false };
     save.progress.highestLevel = clampInt(save.progress.highestLevel, 1, LEVELS.length, 1);
     if (!isObj(save.progress.deaths)) save.progress.deaths = {};
+    save.progress.complete = save.progress.complete === true;
     return { save, repaired: JSON.stringify(save) !== before };
   }
 
-  // Why a stored save will be replaced by a fresh one: null when there is nothing wrong.
-  function saveProblem(storage, key, version) {
-    if (!storage) return null;
+  // Reads and parses the stored save: { raw } on success, { error } when storage throws or the text is not JSON,
+  // { empty } when there is nothing stored.
+  function readStored(storage, key) {
+    if (!storage) return { empty: true };
     let raw;
     try {
       raw = storage.getItem(key);
     } catch (e) {
-      return 'unreadable';
+      return { error: true };
     }
-    if (raw === null || raw === undefined) return null;
+    if (raw === null || raw === undefined) return { empty: true };
     try {
-      const parsed = JSON.parse(raw);
-      if (!isObj(parsed)) return 'unreadable';
-      return parsed.version === version ? null : 'unreadable';
+      return { parsed: JSON.parse(raw) };
     } catch (e) {
-      return 'unreadable';
+      return { error: true };
     }
+  }
+
+  // Why a stored save will be replaced by a fresh one: null when there is nothing wrong. `okVersions` are the
+  // versions the game can read (main passes [1, SH.save.VERSION]: v1 is migrated, not replaced).
+  function saveProblem(storage, key, okVersions) {
+    const r = readStored(storage, key);
+    if (r.empty) return null;
+    if (r.error || !isObj(r.parsed)) return 'unreadable';
+    return okVersions.includes(r.parsed.version) ? null : 'unreadable';
+  }
+
+  // The `version` of the stored save, or null when nothing usable is stored (empty, junk, throwing storage).
+  function storedVersion(storage, key) {
+    const r = readStored(storage, key);
+    if (r.empty || r.error || !isObj(r.parsed)) return null;
+    return Number.isFinite(r.parsed.version) ? r.parsed.version : null;
   }
 
   // ---------- error recovery ----------
@@ -249,6 +272,7 @@
   SH.flow = {
     repairSave,
     saveProblem,
+    storedVersion,
     recoveryPlan,
     backupCandidate,
     confirmReady,

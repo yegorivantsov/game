@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const flow = require('../js/flow.js');
+const data = require('../js/data.js');
 const save = require('../js/save.js');
 const combat = require('../js/combat.js');
 const economy = require('../js/economy.js');
@@ -45,20 +46,26 @@ test('repairSave copes with no weapons at all', () => {
   const s = fresh();
   s.weapons = [];
   flow.repairSave(s);
-  assert.equal(s.equippedWeapon, null);
+  assert.equal(s.weapons.length, data.WEAPONS.length, 'a starter weapon of every type is restored');
+  assert.ok(s.weapons.some((w) => w.uid === s.equippedWeapon));
   const b = flow.battleOptions(s, 1, 1);
   assert.equal(b.ok, true);
   assert.doesNotThrow(() => combat.createBattle(b.opts));
 });
 
-test('saveProblem flags unreadable and wrong-version storage, not empty or good storage', () => {
+test('saveProblem accepts listed versions only', () => {
   const mk = (raw) => ({ getItem: () => raw });
-  assert.equal(flow.saveProblem(null, 'k', 1), null);
-  assert.equal(flow.saveProblem(mk(null), 'k', 1), null);
-  assert.equal(flow.saveProblem(mk('{"version":1}'), 'k', 1), null);
-  assert.equal(flow.saveProblem(mk('{nope'), 'k', 1), 'unreadable');
-  assert.equal(flow.saveProblem(mk('[]'), 'k', 1), 'unreadable');
-  assert.equal(flow.saveProblem(mk('{"version":7}'), 'k', 1), 'unreadable');
+  assert.equal(flow.saveProblem(null, 'k', [1, 2]), null);
+  assert.equal(flow.saveProblem(mk(null), 'k', [1, 2]), null);
+  assert.equal(flow.saveProblem(mk('{"version":1}'), 'k', [1, 2]), null);
+  assert.equal(flow.saveProblem(mk('{"version":2}'), 'k', [1, 2]), null);
+  assert.equal(flow.saveProblem(mk('{"version":2}'), 'k', [1]), 'unreadable');
+  assert.equal(flow.saveProblem(mk('{"version":3}'), 'k', [1, 2]), 'unreadable');
+  assert.equal(flow.saveProblem(mk('{"version":"1"}'), 'k', [1, 2]), 'unreadable');
+  assert.equal(flow.saveProblem(mk('{"coins":5}'), 'k', [1, 2]), 'unreadable');
+  assert.equal(flow.saveProblem(mk('{nope'), 'k', [1, 2]), 'unreadable');
+  assert.equal(flow.saveProblem(mk('[]'), 'k', [1, 2]), 'unreadable');
+  assert.equal(flow.saveProblem(mk('null'), 'k', [1, 2]), 'unreadable');
   assert.equal(
     flow.saveProblem(
       {
@@ -67,10 +74,101 @@ test('saveProblem flags unreadable and wrong-version storage, not empty or good 
         },
       },
       'k',
-      1,
+      [1, 2],
     ),
     'unreadable',
   );
+});
+
+test('storedVersion reads the version of a stored save, null for nothing usable', () => {
+  const mk = (raw) => ({ getItem: () => raw });
+  assert.equal(flow.storedVersion(mk('{"version":1}'), 'k'), 1);
+  assert.equal(flow.storedVersion(mk('{"version":2,"coins":3}'), 'k'), 2);
+  assert.equal(flow.storedVersion(mk(null), 'k'), null);
+  assert.equal(flow.storedVersion(mk(''), 'k'), null);
+  assert.equal(flow.storedVersion(mk('{nope'), 'k'), null);
+  assert.equal(flow.storedVersion(mk('[]'), 'k'), null);
+  assert.equal(flow.storedVersion(mk('{"version":"1"}'), 'k'), null);
+  assert.equal(flow.storedVersion(null, 'k'), null);
+  assert.equal(
+    flow.storedVersion(
+      {
+        getItem: () => {
+          throw new Error('denied');
+        },
+      },
+      'k',
+    ),
+    null,
+  );
+});
+
+test('repairSave adds missing heroes and a starter weapon per missing type', () => {
+  const s = fresh();
+  s.heroes = { lirel: { level: 3 } };
+  s.unlocked = ['lirel'];
+  s.selectedHero = 'lirel';
+  s.weapons = [{ uid: 'w5', type: 'bow', rarity: 2, level: 4, stones: [] }];
+  s.equippedWeapon = 'w5';
+  s.nextUid = 6;
+  const r = flow.repairSave(s);
+  assert.equal(r.repaired, true);
+  assert.deepEqual(
+    s.unlocked,
+    data.HEROES.map((h) => h.id),
+  );
+  for (const h of data.HEROES) assert.ok(s.heroes[h.id], h.id);
+  assert.equal(s.heroes.lirel.level, 3);
+  for (const w of data.WEAPONS) assert.ok(s.weapons.some((x) => x.type === w.type), w.type);
+  assert.equal(new Set(s.weapons.map((w) => w.uid)).size, s.weapons.length, 'uids are unique');
+  assert.deepEqual(s.weapons[0], { uid: 'w5', type: 'bow', rarity: 2, level: 4, stones: [] });
+  const added = s.weapons.slice(1);
+  for (const w of added) {
+    assert.equal(w.rarity, 0);
+    assert.equal(w.level, 0);
+    assert.deepEqual(w.stones, []);
+  }
+  assert.equal(s.equippedWeapon, 'w5');
+  assert.equal(s.progress.complete, false);
+  assert.equal(flow.repairSave(s).repaired, false, 'a second pass changes nothing');
+});
+
+test('repairSave keeps a migrated v1 save intact and owns every weapon type', () => {
+  const raw = {
+    version: 1,
+    coins: 345,
+    heroes: { lirel: { level: 4 }, merlon: { level: 0 }, bronn: { level: 2 } },
+    unlocked: ['lirel', 'merlon', 'bronn'],
+    selectedHero: 'bronn',
+    weapons: [
+      { uid: 'w1', type: 'sword', rarity: 0, level: 0, stones: [] },
+      { uid: 'w2', type: 'bow', rarity: 0, level: 0, stones: [] },
+      { uid: 'w3', type: 'staff', rarity: 0, level: 0, stones: [] },
+      { uid: 'w7', type: 'bow', rarity: 4, level: 5, stones: ['s8'] },
+    ],
+    stones: [{ uid: 's8', stat: 'damage', rarity: 3 }],
+    skins: [{ uid: 'k9', rarity: 2 }],
+    equippedSkin: 'k9',
+    equippedWeapon: 'w7',
+    progress: { highestLevel: 5, deaths: { 5: 2 } },
+    pity: 4,
+    muted: true,
+    nextUid: 10,
+  };
+  const storage = { getItem: () => JSON.stringify(raw), setItem() {} };
+  const s = flow.repairSave(save.createStore(storage).load()).save;
+  assert.equal(s.version, 2);
+  assert.equal(s.coins, 345);
+  assert.equal(s.selectedHero, 'bronn');
+  assert.equal(s.equippedWeapon, 'w7');
+  assert.equal(s.equippedSkin, 'k9');
+  assert.deepEqual(s.weapons.find((w) => w.uid === 'w7').stones, ['s8']);
+  assert.equal(s.progress.highestLevel, 5);
+  assert.equal(s.progress.deaths[5], 2);
+  assert.equal(s.progress.complete, false);
+  assert.equal(s.nextUid, 10);
+  for (const w of data.WEAPONS) assert.ok(s.weapons.some((x) => x.type === w.type), w.type);
+  for (const h of data.HEROES) assert.ok(s.unlocked.includes(h.id), h.id);
 });
 
 test('sanitizeLoadout makes any odd loadout acceptable to createBattle', () => {
