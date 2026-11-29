@@ -29,10 +29,34 @@ test('rarity table', () => {
   );
 });
 
+const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
+
+test('level index math', () => {
+  assert.equal(rules.STAGES_PER_WORLD, 5);
+  assert.deepEqual([1, 5, 6, 10, 11, 75].map(rules.worldOf), [1, 1, 2, 2, 3, 15]);
+  for (const bad of [0, 76, 2.5, '5', null, undefined, NaN, -1]) {
+    assert.equal(rules.worldOf(bad), null, `worldOf(${String(bad)})`);
+    assert.equal(rules.stageOf(bad), null, `stageOf(${String(bad)})`);
+  }
+  assert.deepEqual([1, 5, 6, 7, 75].map(rules.stageOf), [1, 5, 1, 2, 5]);
+  assert.equal(rules.levelIndexOf(1, 1), 1);
+  assert.equal(rules.levelIndexOf(2, 1), 6);
+  assert.equal(rules.levelIndexOf(15, 5), 75);
+  for (const [w, st] of [[16, 1], [1, 6], [0, 1], [1, 0], [1.5, 1], [1, 2.5], ['2', 1], [1, '1']]) {
+    assert.equal(rules.levelIndexOf(w, st), null, `levelIndexOf(${String(w)}, ${String(st)})`);
+  }
+  for (let i = 1; i <= 75; i++) assert.equal(rules.levelIndexOf(rules.worldOf(i), rules.stageOf(i)), i);
+});
+
 test('attackDamage', () => {
   assert.equal(rules.attackDamage(10, 7, 0, 0), 30);
-  assert.equal(rules.attackDamage(10, 0, 5, 0), 15);
-  assert.ok(Math.abs(rules.attackDamage(10, 2, 0, 0.2) - 15) < 1e-9);
+  assert.ok(near(rules.attackDamage(10, 0, 5, 0), 16.1051));
+  assert.ok(near(rules.attackDamage(10, 2, 0, 0.2), 15));
+});
+
+test('heroLevelMult grows 8% per level', () => {
+  assert.equal(rules.heroLevelMult(0), 1);
+  assert.ok(near(rules.heroLevelMult(10), 2.158925, 1e-6));
 });
 
 test('socketCount', () => {
@@ -56,9 +80,13 @@ test('enemyStats', () => {
   const l3 = rules.enemyStats(def, 3, 1);
   assert.ok(Math.abs(l3.hp - def.hp * 1.5625) < 1e-9);
   assert.ok(Math.abs(l3.damage - def.damage * 1.5625) < 1e-9);
+  // world 2: E = 3 + 1 levels, previous world's boss rarity floor (Rare, x1.25) on hp
   const w2 = rules.enemyStats(def, 1, 2);
-  assert.ok(Math.abs(w2.hp - def.hp * 2.2) < 1e-9);
-  assert.ok(Math.abs(w2.damage - def.damage * 2.2) < 1e-9);
+  assert.ok(near(w2.hp, def.hp * 2.48986, 1e-4 * def.hp));
+  assert.ok(near(w2.damage, def.damage * 1.36049, 1e-4 * def.damage));
+  const w15 = rules.enemyStats(def, 5, 15);
+  assert.ok(near(w15.hp / (def.hp * 1.25 ** 4 * 1.188 ** 43 * 2.4), 1, 1e-9));
+  assert.ok(near(w15.damage / (def.damage * 1.25 ** 4 * 1.08 ** 43), 1, 1e-9));
   const l1 = rules.enemyStats(def, 1, 1);
   assert.equal(l1.hp, def.hp);
 });
@@ -98,13 +126,28 @@ test('chest distribution', () => {
   assert.ok(share >= 0.54 && share <= 0.56, `Normal share ${share}`);
 });
 
-test('upgrade cost and level coins', () => {
-  assert.equal(rules.upgradeCost(0, 'hero'), 30);
-  assert.equal(rules.upgradeCost(1, 'weapon'), 34);
-  assert.equal(rules.MAX_LEVEL, 10);
+test('upgrade cost, level coins and chest price', () => {
+  assert.equal(rules.upgradeCost(0, 'hero'), 70);
+  assert.equal(rules.upgradeCost(1, 'weapon'), 67);
+  assert.equal(rules.upgradeCost(10, 'hero'), 217);
+  assert.equal(rules.MAX_LEVEL, 60);
   assert.equal(rules.MAX_LEVEL, data.ECONOMY.MAX_LEVEL);
   assert.equal(rules.levelCoins(1, 1), 40);
   assert.equal(rules.levelCoins(5, 1), 293);
+  assert.equal(rules.levelCoins(1, 2), 56);
+  assert.equal(rules.levelCoins(5, 15), 34196);
+  assert.equal(rules.chestPrice(1), 120);
+  assert.equal(rules.chestPrice(2), 169);
+  assert.equal(rules.chestPrice(15), 14007);
+  assert.equal(rules.coinWorldMult(1), 1);
+  assert.ok(near(rules.coinWorldMult(2), 1.12 ** 3));
+});
+
+test('boss rarity floors and the recommended hero level per world', () => {
+  assert.deepEqual([1, 2, 3, 4, 7, 10, 13, 15].map(rules.bossMinRarity), [2, 2, 2, 3, 4, 5, 6, 6]);
+  assert.deepEqual([1, 2, 5].map(rules.expectedRarity), [0, 2, 3]);
+  assert.deepEqual([1, 2, 15].map(rules.recommendedHeroLevel), [0, 3, 42]);
+  assert.deepEqual([1, 2, 15].map(rules.enemyWorldLevels), [0, 4, 43]);
 });
 
 test('data tables shape', () => {
@@ -121,12 +164,36 @@ test('data tables shape', () => {
     ['sword', 'bow', 'staff']
   );
   assert.equal(data.STONE_STATS.find((s) => s.stat === 'speed').base, 0.05);
-  assert.equal(data.LEVELS.length, 5);
-  for (const lv of data.LEVELS.slice(0, 4)) assert.equal(lv.waves.length, 3);
-  assert.equal(data.LEVELS[4].boss, 'troll');
-  assert.equal(data.LEVELS[4].waves.length, 0);
+  assert.equal(data.WORLDS.length, 15);
+  assert.equal(data.BOSSES.length, 15);
+  assert.equal(data.LEVELS.length, 75);
   const ids = new Set(data.ENEMIES.map((e) => e.id));
   for (const lv of data.LEVELS) {
     for (const wave of lv.waves) for (const g of wave) assert.ok(ids.has(g.enemy));
   }
+});
+
+// World 1 must stay exactly as it was tuned before the worlds table existed (a literal copy of the old data).
+const g = (enemy, count) => ({ enemy, count });
+const OLD_WORLD_1_WAVES = [
+  [[g('goblin', 4)], [g('goblin', 5), g('wolf', 1)], [g('goblin', 5), g('wolf', 1), g('mushroom', 1)]],
+  [[g('goblin', 2)], [g('goblin', 3), g('wolf', 2), g('mushroom', 1)], [g('goblin', 3), g('wolf', 2), g('mushroom', 2)]],
+  [[g('goblin', 1)], [g('goblin', 2), g('wolf', 2), g('mushroom', 3)], [g('goblin', 2), g('wolf', 2), g('mushroom', 4)]],
+  [[g('goblin', 2)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)]],
+  [],
+];
+
+test('world 1 levels are exactly the old levels; world 6 stage 3 swaps one melee for its extra', () => {
+  assert.deepEqual(
+    data.LEVELS.slice(0, 5).map((l) => l.waves),
+    OLD_WORLD_1_WAVES
+  );
+  assert.equal(data.LEVELS[4].boss, 'troll');
+  const w1 = data.LEVELS[rules.levelIndexOf(1, 3) - 1].waves[2];
+  const w6 = data.LEVELS[rules.levelIndexOf(6, 3) - 1].waves[2];
+  const extra = data.WORLDS[5].roster.extra;
+  assert.ok(extra);
+  assert.equal(w6[0].count, w1[0].count - 1);
+  assert.deepEqual(w6[w6.length - 1], { enemy: extra, count: 1 });
+  assert.deepEqual(w6.slice(1, -1), w1.slice(1));
 });

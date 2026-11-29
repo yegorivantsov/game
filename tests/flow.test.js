@@ -29,7 +29,7 @@ test('repairSave drops junk items, dangling uids and bad numbers', () => {
   const r = flow.repairSave(s);
   assert.equal(r.repaired, true);
   assert.equal(s.weapons.length, 3);
-  assert.equal(s.weapons[0].level, 10);
+  assert.equal(s.weapons[0].level, 60);
   assert.deepEqual(s.weapons[0].stones, []);
   assert.equal(s.stones.length, 0);
   assert.equal(s.coins, 0);
@@ -37,7 +37,7 @@ test('repairSave drops junk items, dangling uids and bad numbers', () => {
   assert.equal(s.equippedWeapon, 'w2');
   assert.equal(s.equippedSkin, null);
   assert.equal(s.heroes.bronn.level, 0);
-  assert.equal(s.progress.highestLevel, 5);
+  assert.equal(s.progress.highestLevel, 75);
   assert.deepEqual(s.progress.deaths, {});
 });
 
@@ -100,10 +100,11 @@ test('battleOptions: good save, locked level, unknown level, deaths and seed', (
   assert.equal(ok.opts.heroId, 'lirel');
   assert.equal(ok.opts.weapon.type, 'bow');
   assert.equal(ok.opts.levelIndex, 1);
-  assert.equal(ok.opts.world, 1);
+  assert.equal('world' in ok.opts, false);
   assert.equal(ok.opts.deaths, 0);
   assert.equal(ok.opts.seed, 123);
   assert.deepEqual(flow.battleOptions(s, 3, 1), { ok: false, reason: 'locked' });
+  assert.deepEqual(flow.battleOptions(s, 6, 1), { ok: false, reason: 'locked' });
   assert.deepEqual(flow.battleOptions(s, 99, 1), { ok: false, reason: 'missing' });
   economy.recordDeath(s, 1);
   assert.equal(flow.battleOptions(s, 1, 1).opts.deaths, 1);
@@ -125,8 +126,49 @@ test('levels: unlocked by progress, next level stops after the last', () => {
   assert.equal(flow.isLevelUnlocked(s, 3), true);
   assert.equal(flow.nextLevel(1), 2);
   assert.equal(flow.nextLevel(4), 5);
-  assert.equal(flow.nextLevel(5), null);
-  assert.equal(flow.lastLevel(), 5);
+  assert.equal(flow.nextLevel(5), 6); // across the world boundary
+  assert.equal(flow.nextLevel(74), 75);
+  assert.equal(flow.nextLevel(75), null);
+  assert.equal(flow.lastLevel(), 75);
+  assert.equal(flow.levelDef(6).world, 2);
+  assert.equal(flow.levelDef(76), undefined);
+});
+
+test('worlds: unlocked by the first level of the world, names and boss names', () => {
+  const s = fresh();
+  s.progress.highestLevel = 5;
+  assert.equal(flow.isWorldUnlocked(s, 1), true);
+  assert.equal(flow.isWorldUnlocked(s, 2), false);
+  s.progress.highestLevel = 6;
+  assert.equal(flow.isWorldUnlocked(s, 2), true);
+  assert.equal(flow.isWorldUnlocked(s, 3), false);
+  assert.equal(flow.isWorldUnlocked(s, 16), false);
+  assert.equal(flow.isWorldUnlocked(s, 0), false);
+  assert.deepEqual(
+    flow.worldLevels(2).map((l) => l.index),
+    [6, 7, 8, 9, 10]
+  );
+  assert.deepEqual(flow.worldLevels(16), []);
+  assert.equal(flow.worldName(1), 'Dark Forest');
+  assert.equal(flow.worldName(15), 'Shadow Citadel');
+  assert.equal(flow.worldName(16), null);
+  assert.equal(flow.bossName(5), 'Ancient Troll');
+  assert.equal(flow.bossName(10), 'Marsh Snapper');
+  assert.equal(flow.bossName(4), null);
+  assert.equal(flow.bossName(76), null);
+});
+
+test('repairSave clamps highestLevel to 1..75', () => {
+  for (const [given, want] of [
+    [99, 75],
+    [0, 1],
+    ['x', 1],
+    [42, 42],
+  ]) {
+    const s = fresh();
+    s.progress = { highestLevel: given, deaths: {} };
+    assert.equal(flow.repairSave(s).save.progress.highestLevel, want, String(given));
+  }
 });
 
 test('equipWeapon only accepts owned weapons', () => {

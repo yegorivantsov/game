@@ -2,10 +2,29 @@
 (function (root) {
   const SH = (root.SH = root.SH || {});
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
-  const { RARITIES, STONE_STATS, ECONOMY } = data;
+  const { RARITIES, STONE_STATS, WORLDS, ECONOMY } = data;
 
   const MAX_LEVEL = ECONOMY.MAX_LEVEL;
-  const BOSS_LEVEL_INDEX = 5;
+  const STAGES_PER_WORLD = 5; // stage 5 of every world is its boss (same constant as worlds.js)
+  const LEVEL_COUNT = WORLDS.length * STAGES_PER_WORLD;
+
+  // ---------- level index math: global index 1..75 <-> (world 1..15, stage 1..5) ----------
+
+  const isInt = (v) => Number.isInteger(v);
+
+  function worldOf(i) {
+    return isInt(i) && i >= 1 && i <= LEVEL_COUNT ? Math.ceil(i / STAGES_PER_WORLD) : null;
+  }
+
+  function stageOf(i) {
+    return worldOf(i) === null ? null : ((i - 1) % STAGES_PER_WORLD) + 1;
+  }
+
+  function levelIndexOf(world, stage) {
+    if (!isInt(world) || !isInt(stage)) return null;
+    if (world < 1 || world > WORLDS.length || stage < 1 || stage > STAGES_PER_WORLD) return null;
+    return (world - 1) * STAGES_PER_WORLD + stage;
+  }
 
   function rarityMult(r) {
     return RARITIES[r].mult;
@@ -15,8 +34,14 @@
     return 1 + Math.floor(r / 2);
   }
 
+  function heroLevelMult(level) {
+    return Math.pow(ECONOMY.HERO_LEVEL_GROWTH, level);
+  }
+
   function attackDamage(base, rarity, weaponLevel, stoneBonusValue) {
-    return base * rarityMult(rarity) * (1 + 0.1 * weaponLevel) * (1 + stoneBonusValue);
+    return (
+      base * rarityMult(rarity) * Math.pow(ECONOMY.WEAPON_LEVEL_GROWTH, weaponLevel) * (1 + stoneBonusValue)
+    );
   }
 
   function stoneBonus(stones, stat) {
@@ -29,10 +54,36 @@
     return sum;
   }
 
-  function enemyStats(def, levelIndex, world) {
-    const worldMult = world === 2 ? ECONOMY.WORLD2_MULT : 1;
-    const k = Math.pow(ECONOMY.ENEMY_LEVEL_GROWTH, levelIndex - 1) * worldMult;
-    return { hp: def.hp * k, damage: def.damage * k };
+  // Boss weapon rarity floor: Rare in worlds 1-3, one step up every 3 worlds, capped at Mythic.
+  function bossMinRarity(world) {
+    const steps = Math.floor((world - 1) / ECONOMY.BOSS_RARITY_STEP);
+    return Math.min(ECONOMY.BOSS_RARITY_CAP, ECONOMY.BOSS_MIN_RARITY + steps);
+  }
+
+  // The weapon rarity an expected player holds when entering `world`: the previous world's boss floor.
+  function expectedRarity(world) {
+    return world <= 1 ? 0 : bossMinRarity(world - 1);
+  }
+
+  // Player upgrade levels the enemies of `world` are scaled by.
+  function enemyWorldLevels(world) {
+    return world <= 1 ? 0 : ECONOMY.LEVELS_PER_WORLD * (world - 1) + ECONOMY.WORLD_LEVEL_OFFSET;
+  }
+
+  function recommendedHeroLevel(world) {
+    return ECONOMY.LEVELS_PER_WORLD * (world - 1);
+  }
+
+  // hp grows by hero level x weapon level (the player's power per upgrade level pair) and by the expected
+  // weapon rarity; damage only by the hero level, so hits stay survivable.
+  function enemyStats(def, stage, world) {
+    const k = Math.pow(ECONOMY.ENEMY_LEVEL_GROWTH, stage - 1);
+    const e = enemyWorldLevels(world);
+    const power = Math.pow(ECONOMY.HERO_LEVEL_GROWTH * ECONOMY.WEAPON_LEVEL_GROWTH, e);
+    return {
+      hp: def.hp * k * power * rarityMult(expectedRarity(world)),
+      damage: def.damage * k * Math.pow(ECONOMY.HERO_LEVEL_GROWTH, e),
+    };
   }
 
   function mercyMultiplier(deaths) {
@@ -63,26 +114,47 @@
   }
 
   function upgradeCost(level, kind) {
-    return Math.round((kind === 'hero' ? 30 : 25) * Math.pow(1.35, level));
+    const base = kind === 'hero' ? ECONOMY.HERO_COST_BASE : ECONOMY.WEAPON_COST_BASE;
+    return Math.round(base * Math.pow(ECONOMY.COST_GROWTH, level));
   }
 
-  function levelCoins(levelIndex, world) {
-    const worldMult = world === 2 ? ECONOMY.WORLD2_MULT : 1;
-    const bossMult = levelIndex === BOSS_LEVEL_INDEX ? ECONOMY.BOSS_COIN_MULT : 1;
-    return Math.round(40 * Math.pow(ECONOMY.ENEMY_LEVEL_GROWTH, levelIndex - 1) * worldMult * bossMult);
+  // Coins and chest prices grow by COST_GROWTH for every LEVELS_PER_WORLD upgrade levels a world is ahead.
+  function coinWorldMult(world) {
+    return Math.pow(ECONOMY.COST_GROWTH, ECONOMY.LEVELS_PER_WORLD * (world - 1));
+  }
+
+  function levelCoins(stage, world) {
+    const bossMult = stage === STAGES_PER_WORLD ? ECONOMY.BOSS_COIN_MULT : 1;
+    const stageMult = Math.pow(ECONOMY.ENEMY_LEVEL_GROWTH, stage - 1);
+    return Math.round(ECONOMY.COIN_BASE * stageMult * coinWorldMult(world) * bossMult);
+  }
+
+  function chestPrice(world) {
+    return Math.round(ECONOMY.CHEST_PRICE * coinWorldMult(world));
   }
 
   SH.rules = {
     MAX_LEVEL,
+    STAGES_PER_WORLD,
+    worldOf,
+    stageOf,
+    levelIndexOf,
     rarityMult,
     socketCount,
+    heroLevelMult,
     attackDamage,
     stoneBonus,
+    bossMinRarity,
+    expectedRarity,
+    enemyWorldLevels,
+    recommendedHeroLevel,
     enemyStats,
     mercyMultiplier,
     rollChest,
     upgradeCost,
+    coinWorldMult,
     levelCoins,
+    chestPrice,
   };
   if (typeof module !== 'undefined') module.exports = SH.rules;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

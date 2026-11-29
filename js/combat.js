@@ -6,7 +6,7 @@
   const SH = (root.SH = root.SH || {});
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const rules = typeof require !== 'undefined' ? require('./rules.js') : SH.rules;
-  const { HEROES, WEAPONS, ENEMIES, LEVELS, ECONOMY } = data;
+  const { HEROES, WEAPONS, ENEMIES, BOSSES, LEVELS } = data;
 
   // Feel/physics constants (hp/damage/speeds/windups live in data.js).
   const TUNING = {
@@ -82,8 +82,6 @@
     CHARGE_HIT_H: 84, // the charging troll's hitbox height: a full jump clears it
   };
 
-  const BOSSES = LEVELS.filter((l) => l.boss).map((l) => l.boss);
-
   // One mulberry32 step: takes the 32-bit state, returns the value in [0, 1) and the next state.
   function mulberryNext(state) {
     const next = (state + 0x6d2b79f5) >>> 0;
@@ -138,7 +136,8 @@
   function levelWaves(levelIndex) {
     const level = LEVELS.find((l) => l.index === levelIndex);
     if (!level) throw new Error(`combat: unknown levelIndex ${levelIndex}`);
-    return level.boss ? [[{ enemy: level.boss, count: 1 }]] : level.waves;
+    const boss = BOSSES.find((x) => x.id === level.boss);
+    return boss ? [[{ enemy: boss.archetype, count: 1, bossId: boss.id }]] : level.waves;
   }
 
   function createBattle(opts) {
@@ -149,10 +148,9 @@
     if (!wdef) throw new Error(`combat: unknown weapon type '${w.type}'`);
     const stones = w.stones || [];
     const heroLevel = opts.heroLevel || 0;
-    const levelMult = 1 + ECONOMY.HERO_LEVEL_SCALE * heroLevel;
+    const levelMult = rules.heroLevelMult(heroLevel);
     const levelIndex = opts.levelIndex === undefined ? 1 : opts.levelIndex;
     levelWaves(levelIndex); // throws for an unknown level before anything is built
-    const world = opts.world || 1;
     const deaths = opts.deaths || 0;
     const maxHp = hero.hp * levelMult * (1 + rules.stoneBonus(stones, 'health'));
     const baseDamage =
@@ -164,7 +162,8 @@
       time: 0,
       heroId: hero.id,
       levelIndex,
-      world,
+      world: rules.worldOf(levelIndex),
+      stage: rules.stageOf(levelIndex),
       deaths,
       skinRarity: opts.skinRarity === undefined ? null : opts.skinRarity,
       rng: (opts.seed || 0) >>> 0,
@@ -214,11 +213,11 @@
     return b;
   }
 
-  function spawnEnemy(b, type, x) {
+  function spawnEnemy(b, type, x, bossId) {
     const def = enemyDef(type);
     // fail at spawn, not mid-fight, if this enemy is missing from any per-enemy TUNING table
     for (const table of ['ENEMY_BODY', 'ENEMY_REACH', 'ENEMY_COOLDOWN']) tuned(table, type);
-    const s = rules.enemyStats(def, b.levelIndex, b.world);
+    const s = rules.enemyStats(def, b.stage, b.world);
     const e = {
       id: b.nextId++,
       type,
@@ -237,9 +236,10 @@
       speedMul: 1 + (rand(b) * 2 - 1) * TUNING.ENEMY_SPEED_JITTER,
       dummy: false,
     };
-    if (BOSSES.includes(type)) {
+    if (def.role === 'boss') {
       e.phase = 1;
       e.roarUntil = -1;
+      e.bossId = bossId || type;
     }
     b.enemies.push(e);
     return e;
@@ -257,7 +257,7 @@
         let x = i % 2 === 0 ? W - offset : offset;
         if (Math.abs(x - b.hero.x) < TUNING.SPAWN_MIN_GAP) x = W - x; // mirror to the far edge
         if (Math.abs(x - b.hero.x) < TUNING.SPAWN_MIN_GAP) x = b.hero.x < W / 2 ? W - hw : hw;
-        spawnEnemy(b, g.enemy, x);
+        spawnEnemy(b, g.enemy, x, g.bossId);
       }
     }
   }
@@ -612,7 +612,7 @@
     if (b.enemies.some(alive)) return;
     if (b.wave >= b.waveCount) {
       b.status = 'won';
-      b.coinsEarned = rules.levelCoins(b.levelIndex, b.world);
+      b.coinsEarned = rules.levelCoins(b.stage, b.world);
       emit(b, 'win', h.x, h.y);
     } else if (b.waveTimer < 0) {
       b.waveTimer = TUNING.WAVE_DELAY;

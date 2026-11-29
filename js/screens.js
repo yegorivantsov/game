@@ -6,12 +6,13 @@
   const SH = (root.SH = root.SH || {});
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const rules = typeof require !== 'undefined' ? require('./rules.js') : SH.rules;
+  const economy = typeof require !== 'undefined' ? require('./economy.js') : SH.economy;
   const flow = typeof require !== 'undefined' ? require('./flow.js') : SH.flow;
   const ui = typeof require !== 'undefined' ? require('./ui.js') : SH.ui;
   const hub = typeof require !== 'undefined' ? require('./hub.js') : SH.hub;
   const art = typeof require !== 'undefined' ? require('./art.js') : SH.art;
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
-  const { HEROES, ECONOMY, WEAPONS } = data;
+  const { HEROES, WEAPONS } = data;
   const { C, W, H, text, panel, bar, button, drawItem } = ui;
   const T = combat.TUNING;
 
@@ -79,7 +80,7 @@
 
     const level = flow.levelDef(b.levelIndex);
     const boss = b.enemies.find((e) => e.phase !== undefined && e.state !== 'dead');
-    const title = level && level.boss ? 'BOSS: Ancient Troll' : `Level ${b.levelIndex}`;
+    const title = level && level.boss ? `BOSS: ${flow.bossName(b.levelIndex)}` : `Level ${b.world}-${b.stage}`;
     const sub = boss ? `Phase ${boss.phase} / ${T.BOSS_PHASES.length + 1}` : level && level.boss ? '' : `Wave ${Math.min(b.wave, b.waveCount)} / ${b.waveCount}`;
     text(ctx, title, W / 2, 34, { size: 26, align: 'center', color: level && level.boss ? C.bad : C.text });
     if (sub) text(ctx, sub, W / 2, 64, { size: 20, align: 'center', color: C.gold });
@@ -194,7 +195,7 @@
         items.push(skipItem());
         def = 'skip';
       } else if (flow.nextLevel(r.levelIndex) !== null) {
-        items.push(button('next', 340, 596, 280, 66, 'Next level'), button('hub', 660, 596, 280, 66, 'To hub'));
+        items.push(button('next', 340, 596, 280, 66, r.worldCleared ? 'Next world' : 'Next level'), button('hub', 660, 596, 280, 66, 'To hub'));
         def = 'next';
       } else {
         items.push(button('hub', 500, 596, 280, 66, 'To hub'));
@@ -208,16 +209,17 @@
       ctx.fillRect(0, 0, W, H);
       const lv = flow.levelDef(r.levelIndex);
       if (r.won) {
-        text(ctx, lv && lv.boss ? 'Ancient Troll defeated!' : 'Victory!', W / 2, 62, { size: 56, align: 'center', color: C.gold });
-        text(ctx, `Level ${r.levelIndex} cleared   +${r.coins} coins`, W / 2, 118, { size: 28, align: 'center', color: C.good });
+        text(ctx, lv && lv.boss ? `${flow.bossName(r.levelIndex)} defeated!` : 'Victory!', W / 2, 62, { size: 56, align: 'center', color: C.gold });
+        text(ctx, `Level ${lv.world}-${lv.stage} cleared   +${r.coins} coins`, W / 2, 118, { size: 28, align: 'center', color: C.good });
         if (r.item) drawReveal(ctx, r.item, elapsed, W / 2, CHEST_Y, t);
-        if (revealDone(elapsed) && flow.nextLevel(r.levelIndex) === null) {
-          text(ctx, 'World 1 complete! More worlds are coming.', W / 2, 568, { size: 26, align: 'center', color: C.gold });
+        if (revealDone(elapsed) && r.worldCleared) {
+          const done = r.complete ? 'All worlds complete!' : `World ${lv.world} complete!`;
+          text(ctx, done, W / 2, 568, { size: 26, align: 'center', color: C.gold });
         }
         if (!revealDone(elapsed)) text(ctx, 'Click or press Enter to skip', W / 2, 690, { size: 18, align: 'center', color: C.dim });
       } else {
         text(ctx, 'Defeated', W / 2, 150, { size: 80, align: 'center', color: C.bad });
-        text(ctx, `Level ${r.levelIndex}: attempt ${r.deaths}`, W / 2, 230, { size: 28, align: 'center' });
+        text(ctx, `Level ${lv.world}-${lv.stage}: attempt ${r.deaths}`, W / 2, 230, { size: 28, align: 'center' });
         const soft = Math.round((1 - rules.mercyMultiplier(r.deaths)) * 100);
         text(ctx, soft > 0 ? `Next try: enemies hit ${soft}% softer.` : 'Enemies hit at full strength.', W / 2, 296, { size: 24, align: 'center', color: C.gold });
         text(ctx, 'Your coins and upgrades are kept. Spend them in the hub!', W / 2, 346, { size: 22, align: 'center', color: C.dim });
@@ -237,9 +239,10 @@
       items.push(skipItem());
       def = 'skip';
     } else {
-      const can = app.save.coins >= ECONOMY.CHEST_PRICE;
+      const price = economy.chestPrice(app.save);
+      const can = app.save.coins >= price;
       items.push(button('ok', 340, 596, 280, 66, 'OK'));
-      items.push(button('again', 660, 596, 280, 66, `Buy another (${ECONOMY.CHEST_PRICE})`, can, 'Not enough coins'));
+      items.push(button('again', 660, 596, 280, 66, `Buy another (${price})`, can, 'Not enough coins'));
     }
     const decor = (ctx, t) => {
       ctx.fillStyle = 'rgba(8, 4, 16, 0.6)';

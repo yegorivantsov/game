@@ -272,7 +272,7 @@ test('hero level, stones and non-own weapons scale stats', () => {
       ],
     },
   });
-  const lv = 1 + data.ECONOMY.HERO_LEVEL_SCALE * 5;
+  const lv = rules.heroLevelMult(5);
   assert.ok(close(b.hero.maxHp, heroDef('lirel').hp * lv * 1.1));
   assert.equal(b.hero.hp, b.hero.maxHp);
   const d = solo(b, 'goblin', b.hero.x + 50);
@@ -490,14 +490,75 @@ test(WAVES_TEST, () => {
   assert.equal(b.coinsEarned, rules.levelCoins(1, 1));
 
   const boss = battle('lirel', { levelIndex: 5 });
+  assert.equal(boss.world, 1);
+  assert.equal(boss.stage, 5);
   assert.equal(boss.enemies.length, 1);
   assert.equal(boss.enemies[0].type, 'troll');
   assert.equal(boss.enemies[0].phase, 1);
+  assert.equal(boss.enemies[0].bossId, 'troll');
   assert.equal(boss.enemies[0].maxHp, rules.enemyStats(data.ENEMIES[3], 5, 1).hp);
   boss.enemies[0].hp = 0;
   run(boss, 1);
   assert.equal(boss.status, 'won');
   assert.equal(boss.coinsEarned, rules.levelCoins(5, 1));
+});
+
+test('a world 2 battle scales enemies by world and stage', () => {
+  const b = battle('lirel', { levelIndex: 6 });
+  assert.equal(b.world, 2);
+  assert.equal(b.stage, 1);
+  assert.equal(b.levelIndex, 6);
+  assert.ok(b.enemies.length > 0);
+  for (const e of b.enemies) {
+    const def = data.ENEMIES.find((d) => d.id === e.type);
+    const s = rules.enemyStats(def, 1, 2);
+    assert.equal(e.maxHp, s.hp);
+    assert.equal(e.damage, s.damage);
+    assert.ok(e.maxHp > def.hp * 2);
+  }
+  b.hero.hp = b.hero.maxHp = 1e9;
+  for (const e of b.enemies) e.hp = 0;
+  run(b, 3);
+  for (const e of b.enemies.filter((x) => x.hp > 0)) e.hp = 0;
+  run(b, 3);
+  for (const e of b.enemies.filter((x) => x.hp > 0)) e.hp = 0;
+  run(b, 3);
+  assert.equal(b.status, 'won');
+  assert.equal(b.coinsEarned, rules.levelCoins(1, 2));
+});
+
+test('level 10 spawns its boss row archetype with phase 1 and the row id as bossId', () => {
+  const b = battle('lirel', { levelIndex: 10 });
+  assert.equal(b.world, 2);
+  assert.equal(b.stage, 5);
+  assert.equal(b.enemies.length, 1);
+  const e = b.enemies[0];
+  const row = data.BOSSES.find((x) => x.id === 'marshSnapper');
+  assert.equal(e.type, row.archetype);
+  assert.equal(e.phase, 1);
+  assert.equal(e.bossId, 'marshSnapper');
+  assert.equal(e.maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === row.archetype), 5, 2).hp);
+  e.hp = 0;
+  run(b, 1);
+  assert.equal(b.status, 'won');
+  assert.equal(b.coinsEarned, rules.levelCoins(5, 2));
+});
+
+test('spawnEnemy makes a boss only for role boss; normal enemies have no phase', () => {
+  const b = battle('lirel');
+  b.enemies = [];
+  const g = combat.spawnEnemy(b, 'goblin', 900);
+  assert.equal(g.phase, undefined);
+  assert.equal(g.bossId, undefined);
+  const t = combat.spawnEnemy(b, 'troll', 1000, 'graveTroll');
+  assert.equal(t.phase, 1);
+  assert.equal(t.roarUntil, -1);
+  assert.equal(t.bossId, 'graveTroll');
+});
+
+test('createBattle rejects an unknown level index', () => {
+  assert.throws(() => battle('lirel', { levelIndex: 76 }), /levelIndex/);
+  assert.throws(() => battle('lirel', { levelIndex: 2.5 }), /levelIndex/);
 });
 
 test("boss emits 'phase' exactly once at <=66% and once at <=33% hp", () => {

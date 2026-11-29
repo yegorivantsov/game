@@ -17,7 +17,8 @@ const BOSS_BAND = [60, 90]; // seconds
 const HITS_BAND = [3, 5];
 
 const HERO_IDS = data.HEROES.map((h) => h.id);
-const LEVEL_IDS = data.LEVELS.map((l) => l.index);
+// World 1 only until the simulator covers every world (Task 3).
+const LEVEL_IDS = data.LEVELS.filter((l) => l.world === 1).map((l) => l.index);
 
 // Starter Normal weapon, no stones; all coins of the previous levels (no chests) spent on hero and
 // weapon upgrades, alternating (hero first). When the next one in turn is too dear, the other is
@@ -25,7 +26,7 @@ const LEVEL_IDS = data.LEVELS.map((l) => l.index);
 function expectedGear(heroId, levelIndex) {
   const s = save.defaultSave();
   economy.selectHero(s, heroId);
-  for (const lv of data.LEVELS) if (lv.index < levelIndex) s.coins += rules.levelCoins(lv.index, lv.world);
+  for (const lv of data.LEVELS) if (lv.index < levelIndex) s.coins += rules.levelCoins(lv.stage, lv.world);
   const hero = data.HEROES.find((h) => h.id === heroId);
   const weapon = s.weapons.find((w) => w.type === hero.ownWeapon);
   s.equippedWeapon = weapon.uid;
@@ -67,8 +68,8 @@ function hitsToKill(heroId, levelIndex, gear, enemyId) {
   const b = combat.createBattle({ heroId, levelIndex, heroLevel: gear.heroLevel, weapon: gear.weapon, seed: 1 });
   const hp = rules.enemyStats(
     data.ENEMIES.find((e) => e.id === enemyId),
-    levelIndex,
-    1
+    rules.stageOf(levelIndex),
+    rules.worldOf(levelIndex)
   ).hp;
   const mults = combat.TUNING.COMBO_MULTS;
   let dealt = 0;

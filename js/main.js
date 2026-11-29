@@ -3,7 +3,7 @@
 // pointer and keyboard wiring, localStorage and audio hookup. Everything else is in the other files.
 (function () {
   const SH = window.SH;
-  const { economy, combat, input, flow, ui, screens, art } = SH;
+  const { economy, rules, combat, input, flow, ui, screens, art } = SH;
 
   const STEP = 1 / 60; // fixed simulation step
   const MAX_FRAME = 1 / 30; // a longer frame (slow device, tab switch) is clamped: no teleporting
@@ -252,7 +252,16 @@
         go('hub');
         return toast('Could not grant the reward', false);
       }
-      app.result = { won: true, levelIndex, coins: r.coins, item: r.item, t0: app.clock, chestSfx: false };
+      app.result = {
+        won: true,
+        levelIndex,
+        coins: r.coins,
+        item: r.item,
+        worldCleared: r.worldCleared,
+        complete: r.complete,
+        t0: app.clock,
+        chestSfx: false,
+      };
       app.sel.level = Math.min(flow.nextLevel(levelIndex) || levelIndex, app.save.progress.highestLevel);
       audio.sfx('coin');
     } else {
@@ -311,6 +320,13 @@
         app.sel.level = Number(a);
         app.focusId = 'play';
         return;
+      case 'world': {
+        const level = flow.levelDef(app.sel.level);
+        const target = (level ? level.world : 1) + (a === 'next' ? 1 : -1);
+        const first = rules.levelIndexOf(target, 1);
+        if (first !== null && flow.isWorldUnlocked(s, target)) app.sel.level = Math.min(first, s.progress.highestLevel);
+        return;
+      }
       case 'play':
         return startBattle(app.sel.level);
       case 'hero':

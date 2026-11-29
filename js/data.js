@@ -1,6 +1,8 @@
 'use strict';
 (function (root) {
   const SH = (root.SH = root.SH || {});
+  const worlds = typeof require !== 'undefined' ? require('./worlds.js') : SH.worlds;
+  const { WORLDS, BOSSES, LEVELS } = worlds;
 
   const RARITIES = [
     { id: 'normal', name: 'Normal', mult: 1.0, weight: 55, color: '#9a9a9a' },
@@ -63,98 +65,39 @@
     { stat: 'speed', base: 0.05 },
   ];
 
+  // role: the roster slot a normal enemy fills (see worlds.js); attacks: what its art and AI must telegraph.
   const ENEMIES = [
-    { id: 'goblin', name: 'Goblin', hp: 34, damage: 33, speed: 220, windup: 0.5 },
-    { id: 'wolf', name: 'Wolf', hp: 25, damage: 10.5, speed: 280, windup: 0.45 },
-    { id: 'mushroom', name: 'Mushroom', hp: 26, damage: 4.5, speed: 50, windup: 0.6, ranged: true },
-    { id: 'troll', name: 'Troll', hp: 204, damage: 5.5, speed: 350, windup: 0.8 },
+    { id: 'goblin', name: 'Goblin', role: 'melee', attacks: ['melee'], hp: 34, damage: 33, speed: 220, windup: 0.5 },
+    { id: 'wolf', name: 'Wolf', role: 'fast', attacks: ['melee'], hp: 25, damage: 10.5, speed: 280, windup: 0.45 },
+    { id: 'mushroom', name: 'Mushroom', role: 'ranged', attacks: ['spore'], hp: 26, damage: 4.5, speed: 50, windup: 0.6, ranged: true },
+    { id: 'troll', name: 'Troll', role: 'boss', attacks: ['melee', 'slam', 'charge'], hp: 204, damage: 5.5, speed: 350, windup: 0.8 },
   ];
 
-  const LEVELS = [
-    {
-      world: 1,
-      index: 1,
-      waves: [
-        [{ enemy: 'goblin', count: 4 }],
-        [
-          { enemy: 'goblin', count: 5 },
-          { enemy: 'wolf', count: 1 },
-        ],
-        [
-          { enemy: 'goblin', count: 5 },
-          { enemy: 'wolf', count: 1 },
-          { enemy: 'mushroom', count: 1 },
-        ],
-      ],
-    },
-    {
-      world: 1,
-      index: 2,
-      waves: [
-        [{ enemy: 'goblin', count: 2 }],
-        [
-          { enemy: 'goblin', count: 3 },
-          { enemy: 'wolf', count: 2 },
-          { enemy: 'mushroom', count: 1 },
-        ],
-        [
-          { enemy: 'goblin', count: 3 },
-          { enemy: 'wolf', count: 2 },
-          { enemy: 'mushroom', count: 2 },
-        ],
-      ],
-    },
-    {
-      world: 1,
-      index: 3,
-      waves: [
-        [{ enemy: 'goblin', count: 1 }],
-        [
-          { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 2 },
-          { enemy: 'mushroom', count: 3 },
-        ],
-        [
-          { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 2 },
-          { enemy: 'mushroom', count: 4 },
-        ],
-      ],
-    },
-    {
-      world: 1,
-      index: 4,
-      waves: [
-        [{ enemy: 'goblin', count: 2 }],
-        [
-          { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 2 },
-          { enemy: 'mushroom', count: 1 },
-        ],
-        [
-          { enemy: 'goblin', count: 2 },
-          { enemy: 'wolf', count: 2 },
-          { enemy: 'mushroom', count: 1 },
-        ],
-      ],
-    },
-    { world: 1, index: 5, waves: [], boss: 'troll' },
-  ];
-
+  // Log-linear scaling (see docs/superpowers/specs/2026-11-29-fifteen-worlds-design.md): every player upgrade
+  // multiplies power by a fixed factor, costs and coins grow by a fixed factor per world, and enemy stats grow
+  // by the power an expected player gains per world. These constants are never repeated as literals in rules.
   const ECONOMY = {
-    CHEST_PRICE: 120,
-    MAX_LEVEL: 10,
-    HERO_LEVEL_SCALE: 0.08,
+    CHEST_PRICE: 120, // world 1; chestPrice(w) grows by COST_GROWTH per world
+    MAX_LEVEL: 60, // hero and weapon
+    HERO_LEVEL_GROWTH: 1.08, // hero hp and damage per level
+    WEAPON_LEVEL_GROWTH: 1.1, // weapon damage per level
+    HERO_COST_BASE: 70, // upgradeCost = round(base * COST_GROWTH^level)
+    WEAPON_COST_BASE: 60,
+    COST_GROWTH: 1.12,
+    LEVELS_PER_WORLD: 3, // expected player upgrade levels gained per world
+    WORLD_LEVEL_OFFSET: 1, // extra enemy levels per world beyond the first (tunable)
+    COIN_BASE: 40,
+    ENEMY_LEVEL_GROWTH: 1.25, // per stage within a world
+    BOSS_COIN_MULT: 3,
+    BOSS_MIN_RARITY: 2, // boss weapon floor in world 1 (Rare) ...
+    BOSS_RARITY_STEP: 3, // ... plus one rarity every 3 worlds ...
+    BOSS_RARITY_CAP: 6, // ... up to Mythic
     PITY_THRESHOLD: 10,
     PITY_MIN_RARITY: 4,
-    BOSS_MIN_RARITY: 2,
     MERCY_STEP: 0.1,
     MERCY_FLOOR: 0.7,
-    ENEMY_LEVEL_GROWTH: 1.25,
-    WORLD2_MULT: 2.2,
-    BOSS_COIN_MULT: 3,
   };
 
-  SH.data = { RARITIES, HEROES, WEAPONS, STONE_STATS, ENEMIES, LEVELS, ECONOMY };
+  SH.data = { RARITIES, HEROES, WEAPONS, STONE_STATS, ENEMIES, WORLDS, BOSSES, LEVELS, ECONOMY };
   if (typeof module !== 'undefined') module.exports = SH.data;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

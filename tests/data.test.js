@@ -15,21 +15,142 @@ test('boss hp is exactly 6x a normal enemy (troll = 6 x goblin)', () => {
   assert.equal(enemy('troll').hp, 6 * enemy('goblin').hp);
 });
 
-test('levels 1-4 have exactly 3 waves; level 5 is the troll boss with no waves', () => {
-  assert.equal(data.LEVELS.length, 5);
-  for (const lv of data.LEVELS.slice(0, 4)) {
-    assert.equal(lv.waves.length, 3, `level ${lv.index} waves`);
-    assert.equal(lv.boss, undefined, `level ${lv.index} has no boss`);
+const SPEC_WORLDS = [
+  ['Dark Forest', 'Ancient Troll'],
+  ['Sunken Marsh', 'Marsh Snapper'],
+  ['Ember Caves', 'Magma Golem'],
+  ['Frost Peaks', 'Frost Witch'],
+  ['Golden Dunes', 'Dune Lion'],
+  ['Crystal Mines', 'Crystal Golem'],
+  ['Storm Cliffs', 'Storm Caller'],
+  ['Moonlit Graveyard', 'Grave Troll'],
+  ['Jungle Ruins', 'Thunder Ape'],
+  ['Coral Depths', 'Coral Colossus'],
+  ['Cloud Kingdom', 'Sky Queen'],
+  ['Clockwork Tower', 'Clockwork Titan'],
+  ['Bramble Keep', 'Bramble King'],
+  ['Volcano Heart', 'Lava Hound'],
+  ['Shadow Citadel', 'Shadow Lord'],
+];
+const BOSS_IDS = [
+  'troll',
+  'marshSnapper',
+  'magmaGolem',
+  'frostWitch',
+  'duneLion',
+  'crystalGolem',
+  'stormCaller',
+  'graveTroll',
+  'thunderApe',
+  'coralColossus',
+  'skyQueen',
+  'clockworkTitan',
+  'brambleKing',
+  'lavaHound',
+  'shadowLord',
+];
+
+test('15 worlds and 15 bosses in spec order, each world names its own boss', () => {
+  assert.equal(data.WORLDS.length, 15);
+  assert.equal(data.BOSSES.length, 15);
+  assert.deepEqual(
+    data.WORLDS.map((w) => w.name),
+    SPEC_WORLDS.map((w) => w[0])
+  );
+  assert.deepEqual(
+    data.BOSSES.map((b) => b.name),
+    SPEC_WORLDS.map((w) => w[1])
+  );
+  assert.deepEqual(
+    data.BOSSES.map((b) => b.id),
+    BOSS_IDS
+  );
+  assert.equal(new Set(data.WORLDS.map((w) => w.name)).size, 15);
+  assert.equal(new Set(data.WORLDS.map((w) => w.boss)).size, 15);
+  data.WORLDS.forEach((w, i) => {
+    assert.equal(w.id, i + 1);
+    assert.equal(w.boss, data.BOSSES[i].id);
+    for (const slot of ['melee', 'fast', 'ranged']) assert.ok(enemy(w.roster[slot]), `${w.name} ${slot}`);
+    assert.ok(w.roster.extra === null || enemy(w.roster.extra), `${w.name} extra`);
+  });
+});
+
+test('roster slots hold enemies of the matching role; extra only in worlds 6-15', () => {
+  for (const w of data.WORLDS) {
+    for (const slot of ['melee', 'fast', 'ranged']) assert.equal(enemy(w.roster[slot]).role, slot);
+    assert.equal(w.roster.extra !== null, w.id >= 6, `world ${w.id} extra`);
+    if (w.roster.extra) assert.notEqual(enemy(w.roster.extra).role, 'boss');
   }
-  assert.equal(data.LEVELS[4].index, 5);
-  assert.equal(data.LEVELS[4].boss, 'troll');
-  assert.deepEqual(data.LEVELS[4].waves, []);
+});
+
+test('75 levels: index, world and stage are consistent; stages 1-4 have 3 waves, stage 5 is the boss', () => {
+  assert.equal(data.LEVELS.length, 75);
+  const nonBoss = new Set(data.ENEMIES.filter((e) => e.role !== 'boss').map((e) => e.id));
+  data.LEVELS.forEach((lv, pos) => {
+    assert.equal(lv.index, pos + 1);
+    assert.equal(lv.world, Math.ceil(lv.index / 5));
+    assert.equal(lv.stage, ((lv.index - 1) % 5) + 1);
+    if (lv.stage < 5) {
+      assert.equal(lv.waves.length, 3, `level ${lv.index} waves`);
+      assert.equal(lv.boss, undefined, `level ${lv.index} has no boss`);
+    } else {
+      assert.deepEqual(lv.waves, []);
+      assert.equal(lv.boss, data.WORLDS[lv.world - 1].boss);
+    }
+    for (const wave of lv.waves) {
+      assert.ok(wave.length > 0);
+      for (const grp of wave) {
+        assert.ok(nonBoss.has(grp.enemy), `level ${lv.index}: ${grp.enemy}`);
+        assert.ok(Number.isInteger(grp.count) && grp.count >= 1);
+      }
+    }
+  });
+});
+
+test('every boss row points at a boss archetype in ENEMIES', () => {
+  for (const b of data.BOSSES) {
+    assert.equal(enemy(b.archetype).role, 'boss', b.id);
+  }
+});
+
+test('enemy rows carry a role and the attacks their art and AI must telegraph', () => {
+  const rows = Object.fromEntries(data.ENEMIES.map((e) => [e.id, [e.role, e.attacks]]));
+  assert.deepEqual(rows, {
+    goblin: ['melee', ['melee']],
+    wolf: ['fast', ['melee']],
+    mushroom: ['ranged', ['spore']],
+    troll: ['boss', ['melee', 'slam', 'charge']],
+  });
+});
+
+test('ECONOMY holds the log-linear constants', () => {
+  assert.deepEqual(data.ECONOMY, {
+    CHEST_PRICE: 120,
+    MAX_LEVEL: 60,
+    HERO_LEVEL_GROWTH: 1.08,
+    WEAPON_LEVEL_GROWTH: 1.1,
+    HERO_COST_BASE: 70,
+    WEAPON_COST_BASE: 60,
+    COST_GROWTH: 1.12,
+    LEVELS_PER_WORLD: 3,
+    WORLD_LEVEL_OFFSET: 1,
+    COIN_BASE: 40,
+    ENEMY_LEVEL_GROWTH: 1.25,
+    BOSS_COIN_MULT: 3,
+    BOSS_MIN_RARITY: 2,
+    BOSS_RARITY_STEP: 3,
+    BOSS_RARITY_CAP: 6,
+    PITY_THRESHOLD: 10,
+    PITY_MIN_RARITY: 4,
+    MERCY_STEP: 0.1,
+    MERCY_FLOOR: 0.7,
+  });
 });
 
 test('the boss never attacks back to back: cooldown >= 0.8 s, windup >= 0.4 s', () => {
-  for (const lv of data.LEVELS.filter((l) => l.boss)) {
-    assert.ok(TUNING.ENEMY_COOLDOWN[lv.boss] >= 0.8, `${lv.boss} cooldown ${TUNING.ENEMY_COOLDOWN[lv.boss]}`);
-    assert.ok(enemy(lv.boss).windup >= 0.4);
+  for (const b of data.BOSSES) {
+    assert.ok(TUNING.ENEMY_COOLDOWN[b.archetype] >= 0.8, `${b.archetype} cooldown ${TUNING.ENEMY_COOLDOWN[b.archetype]}`);
+    assert.ok(enemy(b.archetype).windup >= 0.4);
   }
 });
 

@@ -10,7 +10,7 @@
   const flow = typeof require !== 'undefined' ? require('./flow.js') : SH.flow;
   const ui = typeof require !== 'undefined' ? require('./ui.js') : SH.ui;
   const art = typeof require !== 'undefined' ? require('./art.js') : SH.art;
-  const { HEROES, WEAPONS, LEVELS, ECONOMY, RARITIES } = data;
+  const { HEROES, WEAPONS, ECONOMY, RARITIES } = data;
   const { C, text, panel, button, drawItem } = ui;
 
   const TABS = [
@@ -68,7 +68,8 @@
   function levelNode(app, lv, x) {
     const s = app.save;
     const unlocked = flow.isLevelUnlocked(s, lv.index);
-    const it = button(`level:${lv.index}`, x - 56, 214, 112, 112, String(lv.index), unlocked, `Win level ${lv.index - 1} first`);
+    const why = lv.stage === 1 ? 'Beat the previous boss first' : `Win level ${lv.stage - 1} first`;
+    const it = button(`level:${lv.index}`, x - 56, 214, 112, 112, String(lv.stage), unlocked, why);
     it.draw = (ctx, item, focused, t) => {
       const sel = app.sel.level === lv.index;
       const r = sel ? 52 : 46;
@@ -83,19 +84,27 @@
       ctx.strokeStyle = sel ? C.gold : unlocked ? '#d9cfae' : '#57506a';
       ctx.stroke();
       ctx.restore();
-      text(ctx, lv.boss ? 'BOSS' : String(lv.index), cx, cy - 2, { size: lv.boss ? 26 : 40, align: 'center', color: unlocked ? C.text : '#9189a8', outline: unlocked });
-      text(ctx, !unlocked ? 'Locked' : lv.boss ? 'Ancient Troll' : `Level ${lv.index}`, cx, cy + 80, { size: 18, align: 'center', color: unlocked ? C.text : '#9189a8', outline: unlocked });
+      text(ctx, lv.boss ? 'BOSS' : String(lv.stage), cx, cy - 2, { size: lv.boss ? 26 : 40, align: 'center', color: unlocked ? C.text : '#9189a8', outline: unlocked });
+      text(ctx, !unlocked ? 'Locked' : lv.boss ? flow.bossName(lv.index) : `Level ${lv.stage}`, cx, cy + 80, { size: 18, align: 'center', color: unlocked ? C.text : '#9189a8', outline: unlocked });
       if (focused && unlocked) ui.focusRing(ctx, { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, t);
     };
     it.noRing = true;
     return it;
   }
 
+  // Interim map (the world select comes later): the five levels of the selected level's world,
+  // with the previous/next world buttons.
   function buildMap(app, items) {
     const s = app.save;
-    LEVELS.forEach((lv, i) => items.push(levelNode(app, lv, 150 + i * 245)));
-    const lv = flow.levelDef(app.sel.level) || LEVELS[0];
-    items.push(button('play', 940, 536, 260, 84, `Play level ${lv.index}`, flow.isLevelUnlocked(s, lv.index), `Win level ${lv.index - 1} first`));
+    const lv = flow.levelDef(app.sel.level) || flow.levelDef(1);
+    const levels = flow.worldLevels(lv.world);
+    levels.forEach((l, i) => items.push(levelNode(app, l, 150 + i * 245)));
+    const prev = lv.world - 1;
+    const next = lv.world + 1;
+    items.push(button('world:prev', 880, 156, 150, 44, '< World', prev >= 1, 'This is the first world'));
+    items.push(button('world:next', 1040, 156, 150, 44, 'World >', flow.isWorldUnlocked(s, next), 'Beat this world\'s boss first'));
+    const playWhy = lv.stage === 1 ? 'Beat the previous boss first' : `Win level ${lv.stage - 1} first`;
+    items.push(button('play', 940, 536, 260, 84, `Play level ${lv.stage}`, flow.isLevelUnlocked(s, lv.index), playWhy));
     const deaths = flow.deathsOn(s, lv.index);
     const mercy = Math.round((1 - rules.mercyMultiplier(deaths)) * 100);
     const decor = (ctx) => {
@@ -105,15 +114,17 @@
       ctx.setLineDash([14, 10]);
       ctx.beginPath();
       ctx.moveTo(150, 270);
-      ctx.lineTo(150 + (LEVELS.length - 1) * 245, 270);
+      ctx.lineTo(150 + (levels.length - 1) * 245, 270);
       ctx.stroke();
       ctx.restore();
-      text(ctx, 'World 1: Dark Forest', 80, 190, { size: 28, color: C.gold });
-      text(ctx, lv.boss ? `Level ${lv.index}: Ancient Troll` : `Level ${lv.index}`, 80, 440, { size: 34 });
+      text(ctx, `World ${lv.world}: ${flow.worldName(lv.world)}`, 80, 190, { size: 28, color: C.gold });
+      const label = `Level ${lv.world}-${lv.stage}`;
+      text(ctx, lv.boss ? `${label}: ${flow.bossName(lv.index)}` : label, 80, 440, { size: 34 });
       const waves = lv.boss ? 'A single, very tough boss with three phases' : `${lv.waves.length} waves of enemies`;
       text(ctx, waves, 80, 482, { size: 22, color: C.dim });
-      const reward = rules.levelCoins(lv.index, lv.world);
-      text(ctx, `Reward: ${coinsText(reward)} and a chest${lv.boss ? ` (${RARITIES[ECONOMY.BOSS_MIN_RARITY].name} or better)` : ''}`, 80, 518, { size: 22, color: C.good });
+      const reward = rules.levelCoins(lv.stage, lv.world);
+      const prize = lv.boss ? `a weapon (${RARITIES[rules.bossMinRarity(lv.world)].name} or better)` : 'a chest';
+      text(ctx, `Reward: ${coinsText(reward)} and ${prize}`, 80, 518, { size: 22, color: C.good });
       if (lv.boss) text(ctx, 'Tip: replay earlier levels for coins and chests, then upgrade in the hub.', 80, 596, { size: 20, color: C.good, maxW: 840 });
       if (deaths > 0) text(ctx, `Defeated ${deaths}x here: enemies hit ${mercy}% softer`, 80, 554, { size: 20, color: C.gold });
     };
@@ -132,7 +143,7 @@
       ui.drawFigure(ctx, x + 180, 290, 1.3, h.colors);
       text(ctx, h.name, x + 180, 316, { size: 30, align: 'center' });
       text(ctx, `${CLASS_NAMES[h.cls] || h.cls} hero  -  Level ${lvl}/${rules.MAX_LEVEL}`, x + 180, 350, { size: 18, align: 'center', color: C.dim });
-      const mult = 1 + ECONOMY.HERO_LEVEL_SCALE * lvl;
+      const mult = rules.heroLevelMult(lvl);
       const lines = [
         `Health ${Math.round(h.hp * mult)}`,
         `Speed ${h.speed}   Armor ${Math.round(h.armor * 100)}%`,
@@ -155,7 +166,7 @@
     const label = max ? `${h.name} is at max level` : `Upgrade ${h.name} to level ${lvl + 1}  -  ${coinsText(cost)}`;
     items.push(button('upgradeHero', 80, 572, 560, 64, label, !max && s.coins >= cost, max ? 'Max level' : 'Not enough coins'));
     const decor = (ctx) => {
-      text(ctx, `Each level: +${Math.round(ECONOMY.HERO_LEVEL_SCALE * 100)}% health and damage`, 670, 604, { size: 20, color: C.dim, outline: false });
+      text(ctx, `+${Math.round((ECONOMY.HERO_LEVEL_GROWTH - 1) * 100)}% health and damage per level`, 670, 604, { size: 20, color: C.dim, outline: false });
     };
     return { def: `hero:${s.selectedHero}`, decor };
   }
@@ -305,7 +316,7 @@
 
   function buildShop(app, items) {
     const s = app.save;
-    const price = ECONOMY.CHEST_PRICE;
+    const price = economy.chestPrice(s);
     items.push(button('buyChest', 640, 574, 400, 64, `Buy a chest  -  ${coinsText(price)}`, s.coins >= price, 'Not enough coins'));
     const left = Math.max(0, ECONOMY.PITY_THRESHOLD - (Number.isFinite(s.pity) ? s.pity : 0)) + 1;
     const decor = (ctx, t) => {

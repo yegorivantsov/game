@@ -6,7 +6,7 @@
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const rules = typeof require !== 'undefined' ? require('./rules.js') : SH.rules;
   const economy = typeof require !== 'undefined' ? require('./economy.js') : SH.economy;
-  const { RARITIES, HEROES, WEAPONS, STONE_STATS, LEVELS } = data;
+  const { RARITIES, HEROES, WEAPONS, STONE_STATS, WORLDS, BOSSES, LEVELS } = data;
 
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const clampInt = (v, lo, hi, fallback) =>
@@ -124,15 +124,33 @@
 
   // ---------- levels ----------
 
+  // A level is addressed by its global index 1..75 (see rules.worldOf / stageOf).
   const levelDef = (index) => LEVELS.find((l) => l.index === index);
   const isLevelUnlocked = (save, index) => !!levelDef(index) && index <= save.progress.highestLevel;
   const lastLevel = () => LEVELS[LEVELS.length - 1].index;
-  // The level after `index` in the same world, or null after the last one (the demo has one world).
+  // The level after `index`, across world boundaries (level 5 -> 6), or null after the last one.
   function nextLevel(index) {
     const next = LEVELS.find((l) => l.index === index + 1);
     return next ? next.index : null;
   }
   const deathsOn = (save, index) => (save.progress.deaths && save.progress.deaths[index]) || 0;
+
+  // A world is open once its first level is unlocked, i.e. after the previous world's boss fell.
+  function isWorldUnlocked(save, world) {
+    const first = rules.levelIndexOf(world, 1);
+    return first !== null && first <= save.progress.highestLevel;
+  }
+  const worldLevels = (world) => LEVELS.filter((l) => l.world === world);
+  const worldName = (world) => {
+    const w = WORLDS.find((x) => x.id === world);
+    return w ? w.name : null;
+  };
+  // The boss's name for a boss level, null for every other level.
+  function bossName(index) {
+    const level = levelDef(index);
+    const boss = level && level.boss ? BOSSES.find((b) => b.id === level.boss) : null;
+    return boss ? boss.name : null;
+  }
 
   // ---------- battle options ----------
 
@@ -168,7 +186,6 @@
     }
     const opts = sanitizeLoadout(raw || { heroId: save.selectedHero });
     opts.levelIndex = levelIndex;
-    opts.world = levelDef(levelIndex).world;
     opts.deaths = deathsOn(save, levelIndex);
     opts.seed = seed >>> 0;
     return { ok: true, opts };
@@ -241,6 +258,10 @@
     isLevelUnlocked,
     lastLevel,
     nextLevel,
+    isWorldUnlocked,
+    worldLevels,
+    worldName,
+    bossName,
     deathsOn,
     sanitizeLoadout,
     battleOptions,
