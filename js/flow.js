@@ -140,8 +140,9 @@
   // chest animation ends), so a player still mashing Space from the fight cannot skip the reward or
   // start the next level by accident. Mouse clicks are not delayed.
   const CONFIRM_DELAY = 0.7;
+  const CARD_TIME = 1.8; // seconds the world title card stays before the battle starts by itself
   function confirmReady(screen, enteredAt, now) {
-    if (screen !== 'result' && screen !== 'reveal') return true;
+    if (screen !== 'result' && screen !== 'reveal' && screen !== 'card') return true;
     return now - enteredAt >= CONFIRM_DELAY - 1e-9; // epsilon: 10.7 - 10 is 0.69999...9
   }
 
@@ -173,6 +174,45 @@
     const level = levelDef(index);
     const boss = level && level.boss ? BOSSES.find((b) => b.id === level.boss) : null;
     return boss ? boss.name : null;
+  }
+
+  // The level a win may lead to: the next one, but only when it exists and is unlocked.
+  function nextPlayable(save, index) {
+    const next = nextLevel(index);
+    return next !== null && isLevelUnlocked(save, next) ? next : null;
+  }
+  // May this level be started right now (exists and is unlocked)? Re-checked on every start.
+  const canStart = (save, index) => isLevelUnlocked(save, index);
+
+  // Selecting a world on the map: { ok, world, level } with `level` the highest unlocked level of that world.
+  function worldSelection(save, world) {
+    const first = rules.levelIndexOf(world, 1);
+    if (first === null) return { ok: false, reason: 'missing' };
+    if (!isWorldUnlocked(save, world)) return { ok: false, reason: 'locked' };
+    const last = rules.levelIndexOf(world, rules.STAGES_PER_WORLD);
+    return { ok: true, world, level: Math.min(last, save.progress.highestLevel) };
+  }
+
+  // 'level' | 'world' (a boss level) | 'end' (the last level), by index only.
+  function resultKind(index) {
+    if (index === lastLevel()) return 'end';
+    return rules.stageOf(index) === rules.STAGES_PER_WORLD ? 'world' : 'level';
+  }
+  // What the result screen celebrates: the world-complete screen only on the FIRST clear of that boss
+  // (`firstClear` comes from economy.grantLevelReward); a replay is an ordinary level result.
+  function celebration(index, firstClear) {
+    const kind = resultKind(index);
+    return kind === 'world' && !firstClear ? 'level' : kind;
+  }
+  // Stage 1 of every world opens with the world title card.
+  const needsCard = (index) => rules.stageOf(index) === 1;
+
+  // Is the selected hero under the level the world is tuned for?
+  function belowRecommended(save, world) {
+    if (rules.worldOf(world * rules.STAGES_PER_WORLD) === null) return false;
+    const entry = save.heroes && save.heroes[save.selectedHero];
+    const level = entry && Number.isFinite(entry.level) ? entry.level : 0;
+    return level < rules.recommendedHeroLevel(world);
   }
 
   // ---------- battle options ----------
@@ -277,6 +317,14 @@
     backupCandidate,
     confirmReady,
     CONFIRM_DELAY,
+    CARD_TIME,
+    nextPlayable,
+    canStart,
+    worldSelection,
+    resultKind,
+    celebration,
+    needsCard,
+    belowRecommended,
     backupStored,
     levelDef,
     isLevelUnlocked,

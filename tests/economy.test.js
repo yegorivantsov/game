@@ -492,3 +492,20 @@ test('freshUid never collides with an existing uid', () => {
   assert.notEqual(a, b);
   assert.ok(!s.weapons.some((w) => w.uid === a || w.uid === b));
 });
+
+test('grantLevelReward reports firstClear: true only when the win is at the highest unlocked level', () => {
+  const s = defaultSave();
+  s.progress.highestLevel = 12;
+  assert.equal(economy.grantLevelReward(s, 10, zero).firstClear, false); // a boss replay
+  assert.equal(economy.grantLevelReward(s, 12, zero).firstClear, true);
+  assert.equal(s.progress.highestLevel, 13);
+  assert.equal(economy.grantLevelReward(s, 12, zero).firstClear, false);
+  const t = defaultSave();
+  t.progress.highestLevel = 5;
+  assert.equal(economy.grantLevelReward(t, 5, zero).firstClear, true);
+  t.progress.highestLevel = 75;
+  const r = economy.grantLevelReward(t, 75, zero);
+  assert.equal(r.firstClear, true);
+  assert.equal(r.complete, true);
+  assert.equal(t.progress.highestLevel, 75);
+});

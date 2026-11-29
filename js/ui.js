@@ -29,7 +29,8 @@
 
   const inRect = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
   const center = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
-  const isFocusable = (it) => !it.passive && it.enabled !== false;
+  // `reach`: a disabled item the keyboard can still land on (a locked world chip), so Enter explains why.
+  const isFocusable = (it) => !it.passive && (it.enabled !== false || !!it.reach);
   const findItem = (items, id) => items.find((it) => it.id === id) || null;
 
   // The topmost clickable item under the pointer (later items draw on top). Disabled items are
@@ -279,6 +280,7 @@
     C,
     inRect,
     center,
+    isFocusable,
     hitTest,
     navigate,
     pageSlice,

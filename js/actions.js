@@ -1,0 +1,274 @@
+'use strict';
+// What the menu items DO: the action handlers behind every item id, the battle start (through the world title
+// card), the result of a finished battle and the per-frame screen timers. main.js owns the browser side
+// (canvas, input, storage); it passes the few effects this file needs, so it also runs in Node (tests/actions.test.js).
+//
+//   const A = SH.actions.create({ app, go, toast, persist, freshStart, resume, cameraTarget, audio, rng });
+//   A.act(id) / A.activate(item) / A.back() / A.startBattle(i) / A.finishBattle() / A.tick() / A.select(i)
+(function (root) {
+  const SH = (root.SH = root.SH || {});
+  const req = (name, file) => (typeof require !== 'undefined' ? require(file) : SH[name]);
+  const rules = req('rules', './rules.js');
+  const economy = req('economy', './economy.js');
+  const flow = req('flow', './flow.js');
+  const combat = req('combat', './combat.js');
+  const ui = req('ui', './ui.js');
+  const art = req('art', './art.js');
+  const screens = req('screens', './screens.js');
+
+  const WHY = {
+    coins: 'Not enough coins',
+    max: 'Already at the maximum level',
+    sockets: 'No free socket',
+    missing: 'Not available',
+    locked: 'This level is locked',
+  };
+
+  // Why a world chip is locked (hub.js shows the same text on the disabled chip).
+  const worldWhy = (world) => `Beat the World ${world - 1} boss first`;
+
+  function create(env) {
+    const { app, go, toast, persist, freshStart, audio } = env;
+    const rng = env.rng || Math.random;
+
+    // ---------- selection ----------
+
+    // Selects a level (and its world) on the map. Only an existing, unlocked level can be selected.
+    function select(levelIndex) {
+      if (!flow.canStart(app.save, levelIndex)) return false;
+      app.sel.level = levelIndex;
+      app.sel.world = rules.worldOf(levelIndex);
+      return true;
+    }
+
+    function selectWorld(world) {
+      const r = flow.worldSelection(app.save, world);
+      if (!r.ok) return toast(r.reason === 'locked' ? worldWhy(world) : WHY.missing, false);
+      select(r.level);
+      app.focusId = `world:${world}`;
+    }
+
+    // ---------- battle ----------
+
+    // The one place a battle is created. Locked or non-existent levels never start, whoever asks.
+    function beginBattle(levelIndex) {
+      const o = flow.battleOptions(app.save, levelIndex, Math.floor(rng() * 4294967296));
+      if (!o.ok) {
+        if (app.screen === 'card') go('hub');
+        return toast(WHY[o.reason] || WHY.missing, false);
+      }
+      let b;
+      try {
+        b = combat.createBattle(o.opts);
+      } catch (e) {
+        // battleOptions sanitises the loadout, so this means the save is beyond repair.
+        return freshStart('The saved game could not be used, so a new one was started.');
+      }
+      art.resetEffects();
+      app.battle = b;
+      app.card = null;
+      select(levelIndex);
+      app.acc = 0;
+      app.battleClock = 0;
+      app.endTimer = 0;
+      app.cameraX = env.cameraTarget(b);
+      go('battle');
+    }
+
+    // Stage 1 of a world shows the world title card first (it starts the battle by itself: see tick).
+    function startBattle(levelIndex, skipCard) {
+      if (!flow.canStart(app.save, levelIndex)) return toast(WHY.locked, false);
+      if (skipCard || !flow.needsCard(levelIndex)) return beginBattle(levelIndex);
+      app.card = { levelIndex, t0: app.clock };
+      go('card');
+    }
+
+    function finishBattle() {
+      const b = app.battle;
+      app.battle = null; // before the reward: a second call can never grant it twice
+      const levelIndex = b.levelIndex;
+      if (b.status === 'won') {
+        const r = economy.grantLevelReward(app.save, levelIndex, rng);
+        persist();
+        if (!r.ok) {
+          go('hub');
+          return toast('Could not grant the reward', false);
+        }
+        app.result = {
+          won: true,
+          kind: flow.celebration(levelIndex, r.firstClear),
+          levelIndex,
+          coins: r.coins,
+          item: r.item,
+          worldCleared: r.worldCleared,
+          firstClear: r.firstClear,
+          complete: r.complete,
+          t0: app.clock,
+          chestSfx: false,
+        };
+        select(Math.min(flow.nextLevel(levelIndex) || levelIndex, app.save.progress.highestLevel));
+        audio.sfx('coin');
+      } else {
+        const d = economy.recordDeath(app.save, levelIndex);
+        persist();
+        app.result = { won: false, levelIndex, deaths: d.ok ? d.deaths : 1, t0: app.clock };
+      }
+      go('result');
+    }
+
+    // ---------- actions (item ids come from the screens) ----------
+
+    function report(r, okText) {
+      if (r.ok) {
+        audio.sfx('coin');
+        toast(okText, true);
+      } else {
+        toast(WHY[r.reason] || WHY.missing, false);
+      }
+      persist();
+    }
+
+    function openReveal(item) {
+      app.reveal = { item, t0: app.clock, chestSfx: false };
+      go('reveal');
+    }
+
+    function skipReveal(holder) {
+      const need = ui.SHAKE_TIME + ui.BURST_TIME + 0.5;
+      holder.t0 = Math.min(holder.t0, app.clock - need);
+      app.enteredAt = app.clock; // the buttons just appeared: give Space-mashing a moment to stop
+    }
+
+    function buyChest() {
+      const r = economy.buyChest(app.save, rng);
+      persist();
+      if (!r.ok) return toast(WHY[r.reason] || WHY.missing, false);
+      openReveal(r.item);
+    }
+
+    function act(id) {
+      const s = app.save;
+      const [kind, a, b] = String(id).split(':');
+      switch (kind) {
+        case 'titlehero':
+          if (s.selectedHero !== a && economy.selectHero(s, a).ok) flow.equipOwnWeapon(s);
+          persist();
+          return go('hub');
+        case 'tab':
+          app.hubTab = a;
+          app.focusId = id;
+          return;
+        case 'title':
+          return go('title');
+        case 'world':
+          return selectWorld(Number(a));
+        case 'level':
+          if (!select(Number(a))) return toast(WHY.locked, false);
+          app.focusId = 'play';
+          return;
+        case 'play':
+          return startBattle(app.sel.level);
+        case 'cardgo':
+          return app.card ? beginBattle(app.card.levelIndex) : go('hub');
+        case 'hero':
+          if (s.selectedHero !== a && economy.selectHero(s, a).ok) flow.equipOwnWeapon(s);
+          return persist();
+        case 'upgradeHero': {
+          const r = economy.upgradeHero(s, s.selectedHero);
+          return report(r, `Upgraded to level ${r.level}`);
+        }
+        case 'weapon':
+          app.sel.weapon = a;
+          return;
+        case 'equip': {
+          const r = flow.equipWeapon(s, app.sel.weapon);
+          persist();
+          return toast(r.ok ? 'Weapon equipped' : WHY.missing, r.ok);
+        }
+        case 'upgradeWeapon': {
+          const r = economy.upgradeWeapon(s, app.sel.weapon);
+          return report(r, `Weapon upgraded to level ${r.level}`);
+        }
+        case 'socket':
+          return report(economy.socketStone(s, app.sel.weapon, a), 'Stone socketed');
+        case 'unsocket':
+          return report(economy.unsocketStone(s, app.sel.weapon, a), 'Stone removed');
+        case 'page':
+          app.pages[a] = (app.pages[a] || 0) + Number(b);
+          return;
+        case 'skin': {
+          const r = economy.equipSkin(s, a === 'none' ? null : a);
+          persist();
+          return toast(r.ok ? 'Skin changed' : WHY.missing, r.ok);
+        }
+        case 'buyChest':
+        case 'again':
+          return buyChest();
+        case 'ok':
+          app.hubTab = 'shop';
+          return go('hub');
+        case 'skip':
+          return skipReveal(app.screen === 'result' ? app.result : app.reveal);
+        case 'resume':
+          return env.resume();
+        case 'quit':
+          app.battle = null;
+          return go('hub');
+        case 'retry':
+          return startBattle(app.result.levelIndex, true); // no second title card after a defeat
+        case 'next': {
+          const next = flow.nextPlayable(s, app.result.levelIndex);
+          return next === null ? go('hub') : startBattle(next);
+        }
+        case 'hub':
+          return go('hub');
+        default:
+      }
+    }
+
+    function activate(item) {
+      if (!item) return;
+      if (item.enabled === false) return toast(item.why || WHY.missing, false);
+      act(item.id);
+    }
+
+    // Escape / Backspace on the non-battle screens (main.js handles the battle pause itself).
+    function back() {
+      switch (app.screen) {
+        case 'hub':
+          return go('title');
+        case 'card':
+          app.card = null;
+          return go('hub');
+        case 'result':
+          return app.result.won && !screens.revealDone(app.clock - app.result.t0) ? act('skip') : go('hub');
+        case 'reveal':
+          return screens.revealDone(app.clock - app.reveal.t0) ? act('ok') : act('skip');
+        default:
+      }
+    }
+
+    // Once per frame, after app.clock advanced: the title card runs out, the chest sound, the buttons appearing.
+    function tick() {
+      if (app.screen === 'card') {
+        if (!app.card) return go('hub');
+        if (app.clock - app.card.t0 >= flow.CARD_TIME - 1e-9) beginBattle(app.card.levelIndex);
+      } else if (app.screen === 'result' || app.screen === 'reveal') {
+        const holder = app.screen === 'result' ? app.result : app.reveal;
+        if (holder && holder.item && !holder.doneSeen && screens.revealDone(app.clock - holder.t0)) {
+          holder.doneSeen = true;
+          app.enteredAt = app.clock; // the buttons appear now, not when the screen began
+        }
+        if (holder && holder.item && !holder.chestSfx && app.clock - holder.t0 >= ui.SHAKE_TIME) {
+          holder.chestSfx = true;
+          audio.sfx('chest');
+        }
+      }
+    }
+
+    return { act, activate, back, tick, select, startBattle, beginBattle, finishBattle };
+  }
+
+  SH.actions = { create, WHY, worldWhy };
+  if (typeof module !== 'undefined') module.exports = SH.actions;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

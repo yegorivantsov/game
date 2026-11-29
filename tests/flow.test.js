@@ -362,3 +362,86 @@ test('confirmReady: keyboard confirm is ignored for 0.7 s after entering result/
   }
   for (const screen of ['title', 'hub', 'battle']) assert.equal(flow.confirmReady(screen, 10, 10), true);
 });
+
+// ---------- world flow (Task 9) ----------
+
+test('worldSelection: highest unlocked level of an unlocked world, locked or missing otherwise', () => {
+  const s = fresh();
+  s.progress.highestLevel = 7;
+  assert.deepEqual(flow.worldSelection(s, 2), { ok: true, world: 2, level: 7 });
+  assert.deepEqual(flow.worldSelection(s, 1), { ok: true, world: 1, level: 5 });
+  assert.deepEqual(flow.worldSelection(s, 3), { ok: false, reason: 'locked' });
+  for (const w of [0, 16, 'x', 1.5, null]) assert.deepEqual(flow.worldSelection(s, w), { ok: false, reason: 'missing' });
+  s.progress.highestLevel = 75;
+  assert.deepEqual(flow.worldSelection(s, 15), { ok: true, world: 15, level: 75 });
+});
+
+test('worldSelection survives hand-edited highestLevel values', () => {
+  const s = fresh();
+  for (const v of [0, 'x', -3, NaN]) {
+    s.progress.highestLevel = v;
+    const r = flow.worldSelection(s, 2);
+    assert.equal(r.ok, false, `highestLevel ${v}`);
+  }
+});
+
+test('resultKind: level, world (boss) or end (level 75)', () => {
+  assert.equal(flow.resultKind(4), 'level');
+  assert.equal(flow.resultKind(5), 'world');
+  assert.equal(flow.resultKind(70), 'world');
+  assert.equal(flow.resultKind(74), 'level');
+  assert.equal(flow.resultKind(75), 'end');
+});
+
+test('celebration: a boss replay is a normal level result, the last level is always the end', () => {
+  assert.equal(flow.celebration(10, true), 'world');
+  assert.equal(flow.celebration(10, false), 'level');
+  assert.equal(flow.celebration(3, true), 'level');
+  assert.equal(flow.celebration(75, true), 'end');
+  assert.equal(flow.celebration(75, false), 'end');
+});
+
+test('nextPlayable never offers a locked or missing level', () => {
+  const s = fresh();
+  s.progress.highestLevel = 12;
+  assert.equal(flow.nextPlayable(s, 4), 5);
+  assert.equal(flow.nextPlayable(s, 10), 11);
+  assert.equal(flow.nextPlayable(s, 12), null);
+  s.progress.highestLevel = 75;
+  assert.equal(flow.nextPlayable(s, 74), 75);
+  assert.equal(flow.nextPlayable(s, 75), null);
+  s.progress.highestLevel = 'x';
+  assert.equal(flow.nextPlayable(s, 1), null);
+});
+
+test('needsCard: only stage 1 of a world', () => {
+  for (const i of [1, 6, 71]) assert.equal(flow.needsCard(i), true);
+  for (const i of [2, 5, 75, 0, 76]) assert.equal(flow.needsCard(i), false);
+});
+
+test('confirmReady ignores keyboard confirm for 0.7 s on the card screen', () => {
+  assert.equal(flow.CARD_TIME, 1.8);
+  assert.equal(flow.confirmReady('card', 10, 10.5), false);
+  assert.equal(flow.confirmReady('card', 10, 10.7), true);
+});
+
+test('belowRecommended: selected hero under the recommended level of the world', () => {
+  const s = fresh();
+  s.selectedHero = 'lirel';
+  s.heroes.lirel.level = 2;
+  assert.equal(flow.belowRecommended(s, 2), true);
+  s.heroes.lirel.level = 3;
+  assert.equal(flow.belowRecommended(s, 2), false);
+  s.heroes.lirel.level = 0;
+  assert.equal(flow.belowRecommended(s, 1), false);
+  assert.equal(flow.belowRecommended(s, 0), false);
+});
+
+test('canStart: only an existing unlocked level may start', () => {
+  const s = fresh();
+  s.progress.highestLevel = 12;
+  assert.equal(flow.canStart(s, 12), true);
+  assert.equal(flow.canStart(s, 13), false);
+  assert.equal(flow.canStart(s, 0), false);
+  assert.equal(flow.canStart(s, '5'), false);
+});

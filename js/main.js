@@ -1,9 +1,9 @@
 'use strict';
-// Browser entry point: state machine (title -> hub -> battle -> result / reveal), the game loop,
+// Browser entry point: state machine (title -> hub -> card -> battle -> result / reveal), the game loop,
 // pointer and keyboard wiring, localStorage and audio hookup. Everything else is in the other files.
 (function () {
   const SH = window.SH;
-  const { economy, rules, combat, input, flow, ui, screens, art } = SH;
+  const { combat, input, flow, ui, screens, art } = SH;
 
   const STEP = 1 / 60; // fixed simulation step
   const MAX_FRAME = 1 / 30; // a longer frame (slow device, tab switch) is clamped: no teleporting
@@ -36,7 +36,7 @@
     save: null,
     focusId: null,
     hubTab: 'map',
-    sel: { level: 1, weapon: null },
+    sel: { world: 1, level: 1, weapon: null },
     pages: { weapons: 0, stones: 0, skins: 0 },
     toast: null,
     notice: null,
@@ -50,6 +50,7 @@
     endTimer: 0,
     result: null,
     reveal: null,
+    card: null, // the world title card: { levelIndex, t0 }
     muted: false,
   };
   SH.app = app; // handy for debugging and browser tests
@@ -78,11 +79,12 @@
 
   function resetView() {
     app.hubTab = 'map';
-    app.sel = { level: 1, weapon: null };
+    app.sel = { world: 1, level: 1, weapon: null };
     app.pages = { weapons: 0, stones: 0, skins: 0 };
     app.battle = null;
     app.result = null;
     app.reveal = null;
+    app.card = null;
     app.paused = false;
   }
 
@@ -121,7 +123,7 @@
     else if (r.repaired) app.notice = 'Some damaged save data was repaired.';
     audio.setMuted(app.save.muted);
     app.muted = audio.muted;
-    app.sel.level = Math.min(app.save.progress.highestLevel, flow.lastLevel());
+    A.select(Math.min(app.save.progress.highestLevel, flow.lastLevel()));
   }
 
   // ---------- helpers ----------
@@ -130,14 +132,6 @@
   function toast(textMsg, good, keep) {
     app.toast = { text: textMsg, good: !!good, keep: !!keep, until: app.clock + (keep ? 4 : 2.2) };
   }
-
-  const WHY = {
-    coins: 'Not enough coins',
-    max: 'Already at the maximum level',
-    sockets: 'No free socket',
-    missing: 'Not available',
-    locked: 'This level is locked',
-  };
 
   function clearKeys() {
     down.clear();
@@ -162,7 +156,7 @@
 
   function view() {
     const v = screens.build(app);
-    const focusable = (it) => !it.passive && it.enabled !== false;
+    const focusable = ui.isFocusable;
     const cur = v.items.find((it) => it.id === app.focusId);
     if (!cur || !focusable(cur)) {
       const def = v.items.find((it) => it.id === v.def && focusable(it)) || v.items.find(focusable);
@@ -172,26 +166,6 @@
   }
 
   // ---------- battle ----------
-
-  function startBattle(levelIndex) {
-    const o = flow.battleOptions(app.save, levelIndex, Math.floor(Math.random() * 4294967296));
-    if (!o.ok) return toast(WHY[o.reason] || WHY.missing, false);
-    let b;
-    try {
-      b = combat.createBattle(o.opts);
-    } catch (e) {
-      // battleOptions sanitises the loadout, so this means the save is beyond repair.
-      return freshStart('The saved game could not be used, so a new one was started.');
-    }
-    art.resetEffects();
-    app.battle = b;
-    app.sel.level = levelIndex;
-    app.acc = 0;
-    app.battleClock = 0;
-    app.endTimer = 0;
-    app.cameraX = cameraTarget(b);
-    go('battle');
-  }
 
   function cameraTarget(b) {
     return Math.max(0, Math.min(combat.TUNING.ARENA_W - art.VIEW_W, b.hero.x - art.VIEW_W / 2));
@@ -237,176 +211,13 @@
       if (steps > 0) b.events = frameEvents;
     } else {
       app.endTimer += dt;
-      if (app.endTimer >= END_DELAY) return finishBattle();
+      if (app.endTimer >= END_DELAY) return A.finishBattle();
     }
     const target = cameraTarget(b);
     app.cameraX += (target - app.cameraX) * Math.min(1, dt * 6);
   }
 
-  function finishBattle() {
-    const b = app.battle;
-    app.battle = null;
-    const levelIndex = b.levelIndex;
-    if (b.status === 'won') {
-      const r = economy.grantLevelReward(app.save, levelIndex, Math.random);
-      persist();
-      if (!r.ok) {
-        go('hub');
-        return toast('Could not grant the reward', false);
-      }
-      app.result = {
-        won: true,
-        levelIndex,
-        coins: r.coins,
-        item: r.item,
-        worldCleared: r.worldCleared,
-        complete: r.complete,
-        t0: app.clock,
-        chestSfx: false,
-      };
-      app.sel.level = Math.min(flow.nextLevel(levelIndex) || levelIndex, app.save.progress.highestLevel);
-      audio.sfx('coin');
-    } else {
-      const d = economy.recordDeath(app.save, levelIndex);
-      persist();
-      app.result = { won: false, levelIndex, deaths: d.ok ? d.deaths : 1, t0: app.clock };
-    }
-    go('result');
-  }
-
-  // ---------- actions (item ids come from the screens) ----------
-
-  function report(r, okText) {
-    if (r.ok) {
-      audio.sfx('coin');
-      toast(okText, true);
-    } else {
-      toast(WHY[r.reason] || WHY.missing, false);
-    }
-    persist();
-  }
-
-  function openReveal(item) {
-    app.reveal = { item, t0: app.clock, chestSfx: false };
-    go('reveal');
-  }
-
-  function skipReveal(holder) {
-    const need = ui.SHAKE_TIME + ui.BURST_TIME + 0.5;
-    holder.t0 = Math.min(holder.t0, app.clock - need);
-    app.enteredAt = app.clock; // the buttons just appeared: give Space-mashing a moment to stop
-  }
-
-  function buyChest() {
-    const r = economy.buyChest(app.save, Math.random);
-    persist();
-    if (!r.ok) return toast(WHY[r.reason] || WHY.missing, false);
-    openReveal(r.item);
-  }
-
-  function act(id) {
-    const s = app.save;
-    const [kind, a, b] = id.split(':');
-    switch (kind) {
-      case 'titlehero':
-        if (s.selectedHero !== a && economy.selectHero(s, a).ok) flow.equipOwnWeapon(s);
-        persist();
-        return go('hub');
-      case 'tab':
-        app.hubTab = a;
-        app.focusId = id;
-        return;
-      case 'title':
-        return go('title');
-      case 'level':
-        app.sel.level = Number(a);
-        app.focusId = 'play';
-        return;
-      case 'world': {
-        const level = flow.levelDef(app.sel.level);
-        const target = (level ? level.world : 1) + (a === 'next' ? 1 : -1);
-        const first = rules.levelIndexOf(target, 1);
-        if (first !== null && flow.isWorldUnlocked(s, target)) app.sel.level = Math.min(first, s.progress.highestLevel);
-        return;
-      }
-      case 'play':
-        return startBattle(app.sel.level);
-      case 'hero':
-        if (s.selectedHero !== a && economy.selectHero(s, a).ok) flow.equipOwnWeapon(s);
-        return persist();
-      case 'upgradeHero': {
-        const r = economy.upgradeHero(s, s.selectedHero);
-        return report(r, `Upgraded to level ${r.level}`);
-      }
-      case 'weapon':
-        app.sel.weapon = a;
-        return;
-      case 'equip': {
-        const r = flow.equipWeapon(s, app.sel.weapon);
-        persist();
-        return toast(r.ok ? 'Weapon equipped' : WHY.missing, r.ok);
-      }
-      case 'upgradeWeapon': {
-        const r = economy.upgradeWeapon(s, app.sel.weapon);
-        return report(r, `Weapon upgraded to level ${r.level}`);
-      }
-      case 'socket':
-        return report(economy.socketStone(s, app.sel.weapon, a), 'Stone socketed');
-      case 'unsocket':
-        return report(economy.unsocketStone(s, app.sel.weapon, a), 'Stone removed');
-      case 'page':
-        app.pages[a] = (app.pages[a] || 0) + Number(b);
-        return;
-      case 'skin': {
-        const r = economy.equipSkin(s, a === 'none' ? null : a);
-        persist();
-        return toast(r.ok ? 'Skin changed' : WHY.missing, r.ok);
-      }
-      case 'buyChest':
-        return buyChest();
-      case 'again':
-        return buyChest();
-      case 'ok':
-        app.hubTab = 'shop';
-        return go('hub');
-      case 'skip':
-        return skipReveal(app.screen === 'result' ? app.result : app.reveal);
-      case 'resume':
-        return resumeBattle();
-      case 'quit':
-        app.battle = null;
-        return go('hub');
-      case 'retry':
-        return startBattle(app.result.levelIndex);
-      case 'next': {
-        const next = flow.nextLevel(app.result.levelIndex);
-        return next === null ? go('hub') : startBattle(next);
-      }
-      case 'hub':
-        return go('hub');
-      default:
-    }
-  }
-
-  function activate(item) {
-    if (!item) return;
-    if (item.enabled === false) return toast(item.why || WHY.missing, false);
-    act(item.id);
-  }
-
-  function back() {
-    switch (app.screen) {
-      case 'hub':
-        return go('title');
-      case 'battle':
-        return app.paused ? resumeBattle() : pauseBattle();
-      case 'result':
-        return app.result.won && !screens.revealDone(app.clock - app.result.t0) ? act('skip') : go('hub');
-      case 'reveal':
-        return screens.revealDone(app.clock - app.reveal.t0) ? act('ok') : act('skip');
-      default:
-    }
-  }
+  const A = SH.actions.create({ app, go, toast, persist, freshStart, resume: resumeBattle, cameraTarget, audio, rng: Math.random });
 
   // ---------- input ----------
 
@@ -442,10 +253,10 @@
     const v = view();
     if (action === 'confirm') {
       if (!ev.repeat && flow.confirmReady(app.screen, app.enteredAt, app.clock)) {
-        activate(v.items.find((it) => it.id === app.focusId));
+        A.activate(v.items.find((it) => it.id === app.focusId));
       }
     } else if (action === 'back') {
-      if (!ev.repeat) back();
+      if (!ev.repeat) (app.screen === 'battle' ? (app.paused ? resumeBattle() : pauseBattle()) : A.back());
     } else {
       app.focusId = ui.navigate(v.items, app.focusId, action) || app.focusId;
     }
@@ -478,7 +289,7 @@
     const hit = ui.hitTest(view().items, p.x, p.y);
     if (hit) {
       app.focusId = hit.id;
-      activate(hit);
+      A.activate(hit);
     }
   });
 
@@ -501,17 +312,7 @@
       lastTs = ts;
       app.clock += dt;
       if (app.screen === 'battle' && app.battle) updateBattle(dt);
-      if (app.screen === 'result' || app.screen === 'reveal') {
-        const holder = app.screen === 'result' ? app.result : app.reveal;
-        if (holder && holder.item && !holder.doneSeen && screens.revealDone(app.clock - holder.t0)) {
-          holder.doneSeen = true;
-          app.enteredAt = app.clock; // the buttons appear now, not when the screen began
-        }
-        if (holder && holder.item && !holder.chestSfx && app.clock - holder.t0 >= ui.SHAKE_TIME) {
-          holder.chestSfx = true;
-          audio.sfx('chest');
-        }
-      }
+      A.tick();
       screens.draw(ctx, app, app.clock, view());
       errors = 0;
     } catch (e) {

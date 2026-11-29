@@ -194,10 +194,12 @@
     save.coins = coinsOf(save) + coins;
     if (!save.progress) save.progress = { highestLevel: 1, deaths: {} };
     const unlocked = Math.min(levelIndex + 1, LAST_LEVEL);
+    // First clear: this win is at (or past) the highest unlocked level, so it is what opened the next one.
+    const firstClear = !(save.progress.highestLevel > levelIndex);
     if (!(save.progress.highestLevel >= unlocked)) save.progress.highestLevel = unlocked;
     if (save.progress.deaths) delete save.progress.deaths[levelIndex];
     if (complete) save.progress.complete = true;
-    return { ok: true, coins, item, worldCleared, complete };
+    return { ok: true, coins, item, worldCleared, complete, firstClear };
   }
 
   function recordDeath(save, levelIndex) {
