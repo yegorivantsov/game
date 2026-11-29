@@ -10,6 +10,7 @@
   const flow = typeof require !== 'undefined' ? require('./flow.js') : SH.flow;
   const ui = typeof require !== 'undefined' ? require('./ui.js') : SH.ui;
   const art = typeof require !== 'undefined' ? require('./art.js') : SH.art;
+  const specials = typeof require !== 'undefined' ? require('./specials.js') : SH.specials;
   const { HEROES, WEAPONS, ECONOMY, RARITIES } = data;
   const { C, text, panel, button, drawItem } = ui;
 
@@ -20,7 +21,7 @@
     ['skins', 'Skins'],
     ['shop', 'Shop'],
   ];
-  const SPECIAL_NAMES = { arrowRain: 'Arrow Rain', fireball: 'Fireball', shieldCharge: 'Shield Charge' };
+  const SPECIAL_NAMES = specials.NAMES;
   const CLASS_NAMES = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
   const BODY = { x: 40, y: 148, w: 1200, h: 520 };
   const WEAPON_PAGE = 6;
@@ -133,40 +134,42 @@
 
   // ---------- Heroes ----------
 
+  // Six cards side by side (184 wide, 8 px apart) with the upgrade button below them.
   function heroCard(app, h, x) {
-    const it = button(`hero:${h.id}`, x, 170, 360, 372, h.name);
+    const it = button(`hero:${h.id}`, x, 170, 184, 372, h.name);
     it.draw = (ctx, item, focused) => {
       const s = app.save;
       const sel = s.selectedHero === h.id;
       const lvl = heroLevel(s, h.id);
+      const cx = x + 92;
       card(ctx, item.rect, { selected: sel, hot: focused });
-      ui.drawFigure(ctx, x + 180, 290, 1.3, h.colors);
-      text(ctx, h.name, x + 180, 316, { size: 30, align: 'center' });
-      text(ctx, `${CLASS_NAMES[h.cls] || h.cls} hero  -  Level ${lvl}/${rules.MAX_LEVEL}`, x + 180, 350, { size: 18, align: 'center', color: C.dim });
-      const mult = rules.heroLevelMult(lvl);
+      ui.drawFigure(ctx, cx, 276, 1.2, h.colors);
+      text(ctx, h.name, cx, 308, { size: 28, align: 'center', maxW: 166 });
+      text(ctx, `${CLASS_NAMES[h.cls] || h.cls}  -  Level ${lvl}/${rules.MAX_LEVEL}`, cx, 336, { size: 15, align: 'center', color: C.dim, maxW: 166 });
       const lines = [
-        `Health ${Math.round(h.hp * mult)}`,
-        `Speed ${h.speed}   Armor ${Math.round(h.armor * 100)}%`,
-        `Weapon bonus: ${weaponDef(h.ownWeapon).name}`,
+        `Health ${Math.round(h.hp * rules.heroLevelMult(lvl))}`,
+        `Speed ${h.speed}`,
+        `Armor ${Math.round(h.armor * 100)}%`,
+        `Bonus: ${weaponDef(h.ownWeapon).name}`,
         `Special: ${SPECIAL_NAMES[h.special] || h.special}`,
       ];
-      lines.forEach((ln, i) => text(ctx, ln, x + 30, 384 + i * 30, { size: 20, outline: false }));
-      if (sel) text(ctx, 'SELECTED', x + 180, 516, { size: 20, align: 'center', color: C.gold });
+      lines.forEach((ln, i) => text(ctx, ln, x + 14, 372 + i * 28, { size: 18, outline: false, maxW: 156 }));
+      if (sel) text(ctx, 'SELECTED', cx, 516, { size: 20, align: 'center', color: C.gold });
     };
     return it;
   }
 
   function buildHeroes(app, items) {
     const s = app.save;
-    HEROES.forEach((h, i) => items.push(heroCard(app, h, 80 + i * 380)));
+    HEROES.forEach((h, i) => items.push(heroCard(app, h, 68 + i * 192)));
     const h = heroDef(s.selectedHero) || HEROES[0];
     const lvl = heroLevel(s, h.id);
     const max = lvl >= rules.MAX_LEVEL;
     const cost = max ? 0 : rules.upgradeCost(lvl, 'hero');
     const label = max ? `${h.name} is at max level` : `Upgrade ${h.name} to level ${lvl + 1}  -  ${coinsText(cost)}`;
-    items.push(button('upgradeHero', 80, 572, 560, 64, label, !max && s.coins >= cost, max ? 'Max level' : 'Not enough coins'));
+    items.push(button('upgradeHero', 68, 572, 560, 64, label, !max && s.coins >= cost, max ? 'Max level' : 'Not enough coins'));
     const decor = (ctx) => {
-      text(ctx, `+${Math.round((ECONOMY.HERO_LEVEL_GROWTH - 1) * 100)}% health and damage per level`, 670, 604, { size: 20, color: C.dim, outline: false });
+      text(ctx, `+${Math.round((ECONOMY.HERO_LEVEL_GROWTH - 1) * 100)}% health and damage per level`, 658, 604, { size: 20, color: C.dim, outline: false });
     };
     return { def: `hero:${s.selectedHero}`, decor };
   }

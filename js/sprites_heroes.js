@@ -110,13 +110,13 @@
     // Two short blades: a quick flick of the front one, the second held back.
     dagger(P, o) {
       const ang = o.swinging ? lerp(-1.5, 0.9, o.p) : -0.7;
-      if (o.swinging && o.p < 0.8) trail(P.ctx, 30, -1.5, ang, 'rgba(255,255,255,0.65)', 5);
+      if (o.swinging && o.p < 0.8) trail(P.ctx, 36, -1.5, ang, 'rgba(255,255,255,0.7)', 6);
       for (const [dx, dy, da] of [[-5, 6, 0.55], [0, 0, 0]]) {
         P.ctx.save();
         P.ctx.translate(dx, dy);
         rotated(P, ang + da, () => {
-          shape(P, [[0, -2], [5, -3], [26, -0.5], [30, 0], [26, 0.5], [5, 3], [0, 2]], '#dfe5ee', true);
-          shape(P, [[1, -6], [5, -6], [5, 6], [1, 6]], '#9a4ac0', true);
+          shape(P, [[0, -3], [6, -4.5], [34, -1.2], [41, 0], [34, 1.2], [6, 4.5], [0, 3]], '#f2f6fc', true);
+          shape(P, [[1, -8], [6, -8], [6, 8], [1, 8]], '#b05ae0', true);
         });
         P.ctx.restore();
       }
@@ -233,7 +233,7 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       for (const side of [-1, 1]) {
-        for (const [w, color] of [[9, INK], [4, '#ffd8a0']]) {
+        for (const [w, color] of [[14, INK], [7, '#ffd8a0']]) {
           ctx.strokeStyle = color;
           ctx.lineWidth = w * (1 - k * 0.6);
           ctx.beginPath();

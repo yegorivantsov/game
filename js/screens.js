@@ -12,11 +12,12 @@
   const hub = typeof require !== 'undefined' ? require('./hub.js') : SH.hub;
   const art = typeof require !== 'undefined' ? require('./art.js') : SH.art;
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
+  const specials = typeof require !== 'undefined' ? require('./specials.js') : SH.specials;
   const { HEROES, WEAPONS } = data;
   const { C, W, H, text, panel, bar, button, drawItem } = ui;
   const T = combat.TUNING;
 
-  const SPECIAL_NAMES = { arrowRain: 'Arrow Rain', fireball: 'Fireball', shieldCharge: 'Shield Charge' };
+  const SPECIAL_NAMES = specials.NAMES;
   const KIND_NAMES = { weapon: 'New weapon', stone: 'New stone', skin: 'New skin' };
   const heroLevel = (s, id) => (s.heroes[id] && s.heroes[id].level) || 0;
   const BOSS_TIP = 'Tip: replay earlier levels for coins and chests, then upgrade your hero and weapon in the hub.';
@@ -28,7 +29,7 @@
 
   function buildTitle(app) {
     const items = HEROES.map((h, i) => {
-      const it = button(`titlehero:${h.id}`, 100 + i * 370, 250, 340, 340, h.name);
+      const it = button(`titlehero:${h.id}`, 50 + i * 200, 250, 180, 340, h.name); // six cards side by side
       it.draw = (ctx, item, focused) => {
         const lvl = heroLevel(app.save, h.id);
         ctx.save();
@@ -40,11 +41,12 @@
         ctx.stroke();
         ctx.restore();
         const x = item.rect.x + item.rect.w / 2;
-        ui.drawFigure(ctx, x, 440, 2, h.colors);
-        text(ctx, h.name, x, 474, { size: 32, align: 'center' });
+        ui.drawFigure(ctx, x, 408, 1.7, h.colors);
+        text(ctx, h.name, x, 446, { size: 28, align: 'center', maxW: 164 });
         const own = WEAPONS.find((w) => w.type === h.ownWeapon);
-        text(ctx, `${own.name}  -  ${SPECIAL_NAMES[h.special] || h.special}`, x, 510, { size: 18, align: 'center', color: C.dim, outline: false });
-        text(ctx, lvl > 0 ? `Level ${lvl}` : 'New hero', x, 546, { size: 20, align: 'center', color: C.gold });
+        text(ctx, own.name, x, 484, { size: 20, align: 'center', maxW: 164 });
+        text(ctx, SPECIAL_NAMES[h.special] || h.special, x, 512, { size: 17, align: 'center', color: C.dim, outline: false, maxW: 164 });
+        text(ctx, lvl > 0 ? `Level ${lvl}` : 'New hero', x, 556, { size: 20, align: 'center', color: C.gold });
       };
       return it;
     });

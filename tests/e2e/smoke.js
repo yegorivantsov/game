@@ -77,7 +77,7 @@ async function clickGame(page, x, y) {
 }
 
 async function startLevel1(page, heroIndex) {
-  await clickGame(page, 100 + heroIndex * 370 + 170, 420); // hero card on the title screen
+  await clickGame(page, 140 + heroIndex * 200, 420); // hero card on the title screen (six across)
   await page.waitForFunction(() => window.SH.app.screen === 'hub');
   await clickGame(page, 1070, 578); // "Play level 1"
   await page.waitForFunction(() => window.SH.app.screen === 'battle' && window.SH.app.battle);
@@ -98,7 +98,7 @@ async function scenarioPlay(browser) {
   await checkNotBlank(page, 'the title screen');
   await shot(page, '1-title');
 
-  await clickGame(page, 100 + 370 + 170, 420);
+  await clickGame(page, 140 + 200, 420);
   await page.waitForFunction(() => window.SH.app.screen === 'hub');
   await sleep(300);
   await shot(page, '2-hub-map');
@@ -193,11 +193,11 @@ async function scenarioBadSave(browser) {
     await sleep(300);
     const s = await state(page);
     check(s.screen === 'title', `${label} should land on the title screen, got ${s.screen}`);
-    check(s.coins === 0 && s.unlocked === 3, `${label} should give a default save (coins ${s.coins}, heroes ${s.unlocked})`);
+    check(s.coins === 0 && s.unlocked === 6, `${label} should give a default save (coins ${s.coins}, heroes ${s.unlocked})`);
     check(Boolean(s.notice), `${label} should show a notice`);
     await checkNotBlank(page, `the title screen after a ${label}`);
     if (raw === cases[0][0]) await shot(page, '6-corrupt-save');
-    await clickGame(page, 100 + 170, 420); // first player action: pick a hero -> the save is written
+    await clickGame(page, 140, 420); // first player action: pick a hero -> the save is written
     await page.waitForFunction(() => window.SH.app.screen === 'hub');
     const stored = await page.evaluate(([k, b]) => ({ save: localStorage.getItem(k), backup: localStorage.getItem(b) }), [KEY, BACKUP]);
     check(stored.backup === raw, `${label}: ${BACKUP} should hold the original string, got ${JSON.stringify(stored.backup)}`);

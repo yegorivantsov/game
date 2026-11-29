@@ -56,7 +56,7 @@
       id: 'rix',
       name: 'Rix',
       cls: 'light',
-      hp: 70,
+      hp: 74,
       speed: 275,
       armor: 0,
       ownWeapon: 'dagger',
@@ -88,12 +88,13 @@
   ];
 
   const WEAPONS = [
-    // cooldown: seconds between two attacks. The new types (provisional base damage) keep roughly the sword's damage per
-    // second: daggers strike fast and short, the spear is slow-ish with a long reach, the axe slow and heavy.
+    // cooldown: seconds between two attacks. The new types' base damage is provisional (balance tasks): daggers strike
+    // fast and short (the dagger is strong per second to make up for Rix's reach and hp), the spear is slow-ish with a
+    // long reach, the axe slow and heavy.
     { type: 'sword', name: 'Sword', baseDamage: 10.5, reach: 60, ranged: false, cooldown: 0.28 },
     { type: 'bow', name: 'Bow', baseDamage: 9.2, reach: 420, ranged: true, cooldown: 0.28 },
     { type: 'staff', name: 'Staff', baseDamage: 8.5, reach: 320, ranged: true, cooldown: 0.28 },
-    { type: 'dagger', name: 'Daggers', baseDamage: 7.4, reach: 50, ranged: false, cooldown: 0.2 },
+    { type: 'dagger', name: 'Daggers', baseDamage: 9.5, reach: 50, ranged: false, cooldown: 0.2 },
     { type: 'spear', name: 'Spear', baseDamage: 11.2, reach: 105, ranged: false, cooldown: 0.32 },
     { type: 'axe', name: 'Axe', baseDamage: 13.5, reach: 65, ranged: false, cooldown: 0.42 },
   ];
