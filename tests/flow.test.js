@@ -29,7 +29,7 @@ test('repairSave drops junk items, dangling uids and bad numbers', () => {
   s.progress = { highestLevel: 99, deaths: null };
   const r = flow.repairSave(s);
   assert.equal(r.repaired, true);
-  assert.equal(s.weapons.length, 3);
+  assert.equal(s.weapons.length, data.WEAPONS.length);
   assert.equal(s.weapons[0].level, 60);
   assert.deepEqual(s.weapons[0].stones, []);
   assert.equal(s.stones.length, 0);
@@ -166,7 +166,7 @@ test('repairSave keeps a migrated v1 save intact and owns every weapon type', ()
   assert.equal(s.progress.highestLevel, 5);
   assert.equal(s.progress.deaths[5], 2);
   assert.equal(s.progress.complete, false);
-  assert.equal(s.nextUid, 10);
+  assert.equal(s.nextUid, 10 + data.WEAPONS.length - 3, 'one fresh uid per weapon type the v1 save lacked');
   for (const w of data.WEAPONS) assert.ok(s.weapons.some((x) => x.type === w.type), w.type);
   for (const h of data.HEROES) assert.ok(s.unlocked.includes(h.id), h.id);
 });

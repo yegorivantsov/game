@@ -50,12 +50,52 @@
       special: 'shieldCharge',
       colors: { body: '#8a8f99', head: '#e0b88f', cape: '#a83232' },
     },
+    // Rix, Alda and Grokh: provisional numbers inside the class order (light hp < medium < heavy, speed the reverse,
+    // armor light <= medium <= heavy), tuned in the balance tasks.
+    {
+      id: 'rix',
+      name: 'Rix',
+      cls: 'light',
+      hp: 70,
+      speed: 275,
+      armor: 0,
+      ownWeapon: 'dagger',
+      special: 'shadowStep',
+      colors: { body: '#3b4a6b', head: '#e8c19a', cape: '#6a2a8a' },
+    },
+    {
+      id: 'alda',
+      name: 'Alda',
+      cls: 'medium',
+      hp: 83,
+      speed: 210,
+      armor: 0.1,
+      ownWeapon: 'spear',
+      special: 'whirlwind',
+      colors: { body: '#c9822e', head: '#f1c9a0', cape: '#8a3a1a' },
+    },
+    {
+      id: 'grokh',
+      name: 'Grokh',
+      cls: 'heavy',
+      hp: 88,
+      speed: 160,
+      armor: 0.12,
+      ownWeapon: 'axe',
+      special: 'groundQuake',
+      colors: { body: '#6b7a4a', head: '#c9a07a', cape: '#4a2f1a' },
+    },
   ];
 
   const WEAPONS = [
-    { type: 'sword', name: 'Sword', baseDamage: 10.5, reach: 60, ranged: false },
-    { type: 'bow', name: 'Bow', baseDamage: 9.2, reach: 420, ranged: true },
-    { type: 'staff', name: 'Staff', baseDamage: 8.5, reach: 320, ranged: true },
+    // cooldown: seconds between two attacks. The new types (provisional base damage) keep roughly the sword's damage per
+    // second: daggers strike fast and short, the spear is slow-ish with a long reach, the axe slow and heavy.
+    { type: 'sword', name: 'Sword', baseDamage: 10.5, reach: 60, ranged: false, cooldown: 0.28 },
+    { type: 'bow', name: 'Bow', baseDamage: 9.2, reach: 420, ranged: true, cooldown: 0.28 },
+    { type: 'staff', name: 'Staff', baseDamage: 8.5, reach: 320, ranged: true, cooldown: 0.28 },
+    { type: 'dagger', name: 'Daggers', baseDamage: 7.4, reach: 50, ranged: false, cooldown: 0.2 },
+    { type: 'spear', name: 'Spear', baseDamage: 11.2, reach: 105, ranged: false, cooldown: 0.32 },
+    { type: 'axe', name: 'Axe', baseDamage: 13.5, reach: 65, ranged: false, cooldown: 0.42 },
   ];
 
   const STONE_STATS = [

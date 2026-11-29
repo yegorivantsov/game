@@ -334,6 +334,34 @@ test('every HEROES id is drawn with every weapon type and a skin from each rarit
   }
 });
 
+test('each weapon type draws a different shape, held and swinging', () => {
+  for (const swing of [false, true]) {
+    const logs = data.WEAPONS.map((w) => {
+      const b = enemyBattle('goblin', 'idle', null, { weapon: { type: w.type, rarity: 0, level: 0, stones: [] } });
+      b.hero.attackCd = swing ? 0.1 : 0;
+      return JSON.stringify(drawOnce(b, 1.2, null));
+    });
+    assert.equal(new Set(logs).size, data.WEAPONS.length, `swing ${swing}: six pairwise different drawings`);
+  }
+});
+
+test('each hero draws differently (own gear) and each special has its own effect', () => {
+  const same = { type: 'sword', rarity: 0, level: 0, stones: [] };
+  const heroes = new Set(data.HEROES.map((h) => JSON.stringify(drawOnce(enemyBattle('goblin', 'idle', null, { heroId: h.id, weapon: same }), 1.2, null))));
+  assert.equal(heroes.size, data.HEROES.length);
+  // the same hero and scene with only the special swapped: the effect alone differs
+  const fx = data.HEROES.map((h) => {
+    const b = enemyBattle('goblin', 'idle', null, { heroId: 'lirel', weapon: same });
+    const calm = drawOnce(b, 1.2, null);
+    b.stats.special = h.special;
+    b.events = [{ type: 'special', x: 700, y: 20, fromX: 500 }];
+    const log = drawOnce(b, 1.2, null);
+    assert.ok(log.length > calm.length + 3, `${h.special} draws an effect`);
+    return JSON.stringify(log);
+  });
+  assert.equal(new Set(fx).size, data.HEROES.length, 'six different special effects');
+});
+
 test('higher rarity skins add glow and particles', () => {
   const b = enemyBattle('goblin', 'idle', null);
   const n = (skin) => drawOnce(b, 1.2, skin).length;

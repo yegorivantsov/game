@@ -358,6 +358,6 @@
     ctx.restore();
   }
 
-  SH.sprites = { ENEMY_ART, PROJECTILE_ART, FX_ART, meteorFall, leapArc, GEAR: {}, WEAPON_ART: {} };
+  SH.sprites = { ENEMY_ART, PROJECTILE_ART, FX_ART, meteorFall, leapArc };
   if (typeof module !== 'undefined') module.exports = SH.sprites;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

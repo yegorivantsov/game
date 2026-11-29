@@ -205,12 +205,30 @@ test('the boss never attacks back to back: cooldown >= 0.8 s, windup >= 0.4 s', 
   }
 });
 
-test('hero class identity: hp light < medium < heavy, speed light > medium > heavy, armor light <= medium <= heavy', () => {
-  const byCls = Object.fromEntries(data.HEROES.map((h) => [h.cls, h]));
-  const { light, medium, heavy } = byCls;
-  assert.ok(light.hp < medium.hp && medium.hp < heavy.hp, `hp ${light.hp} < ${medium.hp} < ${heavy.hp}`);
-  assert.ok(light.speed > medium.speed && medium.speed > heavy.speed, 'speed');
-  assert.ok(light.armor <= medium.armor && medium.armor <= heavy.armor, 'armor');
+test('hero class identity: two heroes per class; hp light < medium < heavy, speed light > medium > heavy, armor light <= medium <= heavy', () => {
+  const of = (cls) => data.HEROES.filter((h) => h.cls === cls);
+  const [light, medium, heavy] = ['light', 'medium', 'heavy'].map(of);
+  for (const group of [light, medium, heavy]) assert.equal(group.length, 2);
+  const max = (g, k) => Math.max(...g.map((h) => h[k]));
+  const min = (g, k) => Math.min(...g.map((h) => h[k]));
+  assert.ok(max(light, 'hp') < min(medium, 'hp') && max(medium, 'hp') < min(heavy, 'hp'), 'hp');
+  assert.ok(min(light, 'speed') > max(medium, 'speed') && min(medium, 'speed') > max(heavy, 'speed'), 'speed');
+  assert.ok(max(light, 'armor') <= min(medium, 'armor') && max(medium, 'armor') <= min(heavy, 'armor'), 'armor');
+});
+
+test('every hero special has a name in specials.NAMES, and every name belongs to a hero', () => {
+  const { NAMES } = require('../js/specials.js');
+  for (const h of data.HEROES) assert.equal(typeof NAMES[h.special], 'string', `${h.id}: ${h.special}`);
+  assert.deepEqual(Object.keys(NAMES).sort(), data.HEROES.map((h) => h.special).sort());
+});
+
+test('every weapon type has an attack cooldown and the new types are melee', () => {
+  const w = (t) => data.WEAPONS.find((x) => x.type === t);
+  for (const t of ['sword', 'bow', 'staff']) assert.equal(w(t).cooldown, 0.28);
+  assert.deepEqual([w('dagger').cooldown, w('spear').cooldown, w('axe').cooldown], [0.2, 0.32, 0.42]);
+  assert.deepEqual([w('dagger').reach, w('spear').reach, w('axe').reach], [50, 105, 65]);
+  for (const t of ['dagger', 'spear', 'axe']) assert.equal(w(t).ranged, false);
+  assert.equal(w('dagger').name, 'Daggers');
 });
 
 // The spec table's twists (speed x, cooldown x, summons) per boss id; hpMult is 1 everywhere until tuning says otherwise.

@@ -17,6 +17,16 @@ const PROFILES = Object.freeze({
 });
 const BEAT = 0.25; // a misplay lasts one beat
 const KITE_DIST = 140; // ranged heroes keep at least this far from the nearest enemy while the dash recharges
+// When the bot presses special: the distance to its target at which each hero's special lands (specials.js).
+const SPECIAL_RANGE = {
+  arrowRain: (d) => d >= 150 && d <= 440,
+  fireball: (d) => d <= 500,
+  shieldCharge: (d) => d <= 200,
+  shadowStep: (d) => d >= 100 && d <= 420, // blink behind the target (it strikes the nearest enemy in 450)
+  whirlwind: (d) => d <= 140,
+  groundQuake: (d) => d <= 280,
+};
+
 const IDLE = Object.freeze({ left: false, right: false, jump: false, attack: false, dash: false, special: false });
 
 const ENEMY_BY_ID = Object.fromEntries(data.ENEMIES.map((e) => [e.id, e]));
@@ -155,9 +165,7 @@ function decide(b, m, rng, profile) {
   if (inRange && facing === dir) input.attack = true;
 
   if (h.specialCd <= delay && facing === dir) {
-    if (s.special === 'arrowRain') input.special = dist >= 150 && dist <= 440;
-    else if (s.special === 'fireball') input.special = dist <= 500;
-    else input.special = dist <= 200;
+    input.special = SPECIAL_RANGE[s.special](dist);
   }
   return input;
 }

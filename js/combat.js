@@ -20,7 +20,6 @@
     HERO_H: 70,
     GRAVITY: 2400,
     JUMP_VELOCITY: 860, // peak ~154 px, ~0.72 s airtime
-    ATTACK_COOLDOWN: 0.28,
     COMBO_MULTS: [1, 1, 1.5],
     COMBO_WINDOW: 0.6,
     OWN_WEAPON_MULT: 1.15,
@@ -160,6 +159,7 @@
         weaponType: wdef.type,
         ranged: !!wdef.ranged,
         reach: wdef.reach,
+        cooldown: wdef.cooldown,
         special: hero.special,
         enemyDamageMult: rules.mercyMultiplier(deaths),
       },
@@ -311,7 +311,7 @@
     const h = b.hero;
     h.combo = b.time <= h.comboUntil ? (h.combo + 1) % 3 : 0;
     h.comboUntil = b.time + TUNING.COMBO_WINDOW;
-    h.attackCd = TUNING.ATTACK_COOLDOWN;
+    h.attackCd = b.stats.cooldown;
     const mult = TUNING.COMBO_MULTS[h.combo];
     if (b.stats.ranged) {
       fireHeroProjectile(b, b.stats.weaponType === 'bow' ? 'arrow' : 'bolt', mult, 0, b.stats.reach);

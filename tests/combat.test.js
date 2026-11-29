@@ -108,8 +108,8 @@ test('createBattle throws for an unknown levelIndex', () => {
 });
 
 test('createBattle throws for an unknown weapon type', () => {
-  const weapon = { type: 'axe', rarity: 0, level: 0, stones: [] };
-  assert.throws(() => battle('lirel', { weapon }), /unknown weapon type 'axe'/);
+  const weapon = { type: 'club', rarity: 0, level: 0, stones: [] };
+  assert.throws(() => battle('lirel', { weapon }), /unknown weapon type 'club'/);
 });
 
 test('spawning an enemy missing from a per-enemy TUNING table throws instead of using goblin values', () => {
@@ -522,6 +522,10 @@ test(SPECIAL_TEST, () => {
     lirel: { mult: TUNING.ARROW_RAIN_MULT, inside: [300, 150, 450], outside: [600, 80], wait: 0.1 },
     merlon: { mult: TUNING.FIREBALL_MULT, inside: [250, 330], outside: [600], wait: 1.2 },
     bronn: { mult: TUNING.SHIELD_CHARGE_MULT, inside: [100, 200], outside: [700], wait: 0.6 },
+    // rix blinks behind the nearest enemy and strikes only it; the one 380 away is not hit
+    rix: { mult: TUNING.SHADOW_STEP_MULT, inside: [200], outside: [380], wait: 0.1, endsBehind: 200 },
+    alda: { mult: TUNING.WHIRLWIND_MULT, inside: [100, -120], outside: [300], wait: 0.1 },
+    grokh: { mult: TUNING.QUAKE_MULT, inside: [200, -250], outside: [450], wait: 0.1 },
   };
   for (const [heroId, c] of Object.entries(cases)) {
     const b = battle(heroId);
@@ -542,6 +546,7 @@ test(SPECIAL_TEST, () => {
     const dmg = baseHit(heroId, heroDef(heroId).ownWeapon) * c.mult;
     for (const e of ins) assert.ok(close(e.maxHp - e.hp, dmg), `${heroId}: enemy at ${e.x} took ${e.maxHp - e.hp}`);
     for (const e of outs) assert.equal(e.hp, e.maxHp, `${heroId}: enemy at ${e.x} untouched`);
+    if (c.endsBehind) assert.ok(b.hero.x > x0 + c.endsBehind, `${heroId} ends behind the first enemy (${b.hero.x - x0})`);
 
     const hp = b.enemies.map((e) => e.hp);
     run(b, 2);
@@ -555,6 +560,129 @@ test(SPECIAL_TEST, () => {
     run(b, 4.2);
     assert.equal(count(press(b, 'special'), 'special'), 1, `${heroId}: ready again after 8 s`);
   }
+});
+
+// Specials never hurt the hero: no 'hurt' event and no hp lost while using one next to a helpless enemy.
+test('the new specials never damage the hero', () => {
+  for (const heroId of ['rix', 'alda', 'grokh']) {
+    const b = battle(heroId);
+    solo(b, 'goblin', b.hero.x + 100);
+    const hp = b.hero.hp;
+    const ev = run(b, 1, { special: true });
+    assert.equal(count(ev, 'hurt'), 0);
+    assert.equal(b.hero.hp, hp);
+  }
+});
+
+test('shadow step lands just behind the nearest enemy in range, facing it, hitting only that one once', () => {
+  const b = battle('rix');
+  b.enemies = [];
+  const x0 = b.hero.x;
+  const far = combat.spawnEnemy(b, 'goblin', x0 + 380);
+  const near = combat.spawnEnemy(b, 'goblin', x0 + 200);
+  for (const e of [far, near]) Object.assign(e, { dummy: true, hp: 1000, maxHp: 1000 });
+  const ev = press(b, 'special');
+  assert.equal(count(ev, 'special'), 1);
+  assert.equal(count(ev, 'hit'), 1, 'exactly one hit');
+  assert.ok(b.hero.x > near.x && b.hero.x - near.x < 60, `just behind it: ${b.hero.x - near.x}`);
+  assert.equal(b.hero.facing, -1, 'faces the enemy it passed');
+  assert.ok(b.hero.invulnUntil - b.time > TUNING.SHADOW_STEP_INVULN - 2 * FRAME);
+  assert.equal(far.hp, far.maxHp);
+  // an enemy to the left is found too, and the hero ends on its far side facing right
+  const l = battle('rix');
+  const e = solo(l, 'goblin', l.hero.x - 150);
+  e.hp = e.maxHp = 1000;
+  press(l, 'special');
+  assert.ok(l.hero.x < e.x && l.hero.facing === 1);
+  assert.ok(e.hp < e.maxHp);
+});
+
+test('shadow step beside an arena wall lands in front of the enemy rather than inside it', () => {
+  const b = battle('rix');
+  b.hero.x = 1300;
+  const e = solo(b, 'goblin', TUNING.ARENA_W - 24);
+  press(b, 'special');
+  assert.ok(Math.abs(b.hero.x - e.x) >= TUNING.HERO_HALF_W + 22, `not overlapping: ${b.hero.x} vs ${e.x}`);
+  assert.equal(b.hero.facing, 1);
+  assert.ok(b.hero.x <= TUNING.ARENA_W - TUNING.HERO_HALF_W);
+});
+
+test('shadow step with no enemy in range dashes 200 px and is invulnerable 0.3 s', () => {
+  const b = battle('rix');
+  solo(b, 'goblin', b.hero.x + 700);
+  const x0 = b.hero.x;
+  const ev = press(b, 'special');
+  assert.equal(count(ev, 'special'), 1);
+  assert.equal(count(ev, 'hit'), 0);
+  assert.ok(close(b.hero.x - x0, 200, 1), `moved ${b.hero.x - x0}`);
+  assert.ok(close(b.hero.invulnUntil - (b.time - FRAME), TUNING.SHADOW_STEP_INVULN, 1e-6), 'invulnerable for 0.3 s');
+  // a blow that lands inside the window does nothing; the same blow after it hurts
+  const bite = () => {
+    const g = combat.spawnEnemy(b, 'goblin', b.hero.x + 30);
+    Object.assign(g, { state: 'windup', attack: 'melee', timer: 0.01, facing: -1 });
+    const hp = b.hero.hp;
+    combat.stepBattle(b, inp(), FRAME);
+    g.state = 'dead';
+    return hp - b.hero.hp;
+  };
+  assert.equal(bite(), 0, 'invulnerable right after the step');
+  run(b, 0.45);
+  assert.ok(bite() > 0, 'vulnerable again after the window');
+});
+
+// A knocked-back enemy needs an AI (dummies never move), so these stand still on a long cooldown.
+function stander(b, x) {
+  const e = combat.spawnEnemy(b, 'goblin', x);
+  Object.assign(e, { cd: 99, speedMul: 0, hp: 1000, maxHp: 1000 });
+  return e;
+}
+
+test('alda whirlwind throws enemies outward; grokh quake skips enemies in the air and throws grounded ones outward', () => {
+  const w = battle('alda');
+  w.enemies = [];
+  const near = stander(w, w.hero.x + 80);
+  const left = stander(w, w.hero.x - 100);
+  press(w, 'special');
+  run(w, 0.2);
+  assert.ok(near.hp < near.maxHp && left.hp < left.maxHp);
+  assert.ok(near.x > w.hero.x + 80 && left.x < w.hero.x - 100, 'both pushed away');
+
+  const q = battle('grokh');
+  q.enemies = [];
+  const air = stander(q, q.hero.x + 150);
+  air.y = 80; // airborne (a pouncing beast)
+  const ground = stander(q, q.hero.x - 150);
+  press(q, 'special');
+  run(q, 0.2);
+  assert.equal(air.hp, air.maxHp, 'an enemy in the air is not hit');
+  assert.ok(ground.hp < ground.maxHp && ground.x < q.hero.x - 150, 'a grounded one is hit and thrown outward');
+});
+
+test('daggers attack more often than the axe in 2 s of held attack (counted hit events on a dummy)', () => {
+  const hits = (heroId) => {
+    const b = battle(heroId);
+    const e = solo(b, 'goblin', b.hero.x + 40);
+    e.hp = e.maxHp = 1e9;
+    return count(run(b, 2, { attack: true }), 'hit');
+  };
+  const dagger = hits('rix');
+  const spear = hits('alda');
+  const axe = hits('grokh');
+  assert.ok(dagger > spear && spear > axe, `dagger ${dagger}, spear ${spear}, axe ${axe}`);
+  assert.ok(dagger >= 9 && dagger <= 11 && axe >= 4 && axe <= 5, `cooldown 0.2 / 0.42: ${dagger}, ${axe}`);
+});
+
+test('the spear reaches 105 px and the dagger only 50: a dummy at 130 is hit by one and not the other', () => {
+  const swing = (heroId, dx) => {
+    const b = battle(heroId);
+    const e = solo(b, 'goblin', b.hero.x + dx);
+    run(b, 0.3, { attack: true });
+    return e.hp < e.maxHp;
+  };
+  assert.ok(swing('alda', 100 + 22 - 2));
+  assert.ok(!swing('alda', 105 + 22 + 10));
+  assert.ok(swing('rix', 50 + 22 - 2));
+  assert.ok(!swing('rix', 50 + 22 + 10));
 });
 
 test('bronn shield charge travels 260 px and knocks enemies back', () => {

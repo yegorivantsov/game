@@ -157,11 +157,14 @@ test('data tables shape', () => {
       ['lirel', 'light', 'bow', 'arrowRain'],
       ['merlon', 'medium', 'staff', 'fireball'],
       ['bronn', 'heavy', 'sword', 'shieldCharge'],
+      ['rix', 'light', 'dagger', 'shadowStep'],
+      ['alda', 'medium', 'spear', 'whirlwind'],
+      ['grokh', 'heavy', 'axe', 'groundQuake'],
     ]
   );
   assert.deepEqual(
     data.WEAPONS.map((w) => w.type),
-    ['sword', 'bow', 'staff']
+    ['sword', 'bow', 'staff', 'dagger', 'spear', 'axe']
   );
   assert.equal(data.STONE_STATS.find((s) => s.stat === 'speed').base, 0.05);
   assert.equal(data.WORLDS.length, 15);

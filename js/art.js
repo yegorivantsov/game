@@ -8,6 +8,7 @@
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
   const sprites = typeof require !== 'undefined' ? require('./sprites.js') : SH.sprites;
+  const heroArt = typeof require !== 'undefined' ? require('./sprites_heroes.js') : SH.spritesHeroes;
   const { HEROES, RARITIES, ENEMIES, WORLDS, BOSSES } = data;
   const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, lowerLimb, glow } = draw;
   const T = combat.TUNING;
@@ -169,56 +170,6 @@
 
   // ---------- heroes ----------
 
-  const GEAR = {
-    lirel(P, c) {
-      shape(P, [[-11, -62], [-6, -75], [6, -76], [13, -64], [4, -66]], c.cape, true); // hood cap
-      shape(P, [[-4, -74], [-14, -86], [-2, -80]], '#d84a3a', true); // feather
-    },
-    merlon(P, c) {
-      ell(P, 1, -53, 9, 8, '#ece6d8'); // beard
-      shape(P, [[-15, -66], [15, -66], [8, -88], [-2, -102], [-6, -88]], c.cape, true); // hat
-      ell(P, 0, -67, 18, 4, c.cape);
-      limb(P, -9, -72, 9, -72, 3, '#f0c040');
-    },
-    bronn(P, c) {
-      shape(P, [[-11, -58], [-11, -68], [-4, -73], [8, -72], [12, -64], [12, -58]], '#9aa2ae', true); // helmet
-      shape(P, [[-2, -73], [-6, -86], [4, -82], [8, -72]], c.cape, true); // plume
-    },
-  };
-
-  function drawWeapon(P, type, ang, p, swinging, orbPulse) {
-    const c = P.ctx;
-    c.save();
-    if (type === 'sword') {
-      c.rotate(ang);
-      shape(P, [[0, -2], [8, -3.5], [44, -1.5], [52, 0], [44, 1.5], [8, 3.5], [0, 2]], '#dfe5ee', true);
-      shape(P, [[4, -9], [9, -9], [9, 9], [4, 9]], '#e0b030', true);
-    } else if (type === 'bow') {
-      const pull = swinging ? (1 - p) * 8 * Math.sin(p * 40) : 0;
-      c.beginPath();
-      c.arc(-8, 0, 24, -1.15, 1.15);
-      c.strokeStyle = INK;
-      c.lineWidth = 8;
-      c.stroke();
-      c.strokeStyle = '#9a6a35';
-      c.lineWidth = 4.5;
-      c.stroke();
-      c.beginPath();
-      c.moveTo(-8 + 24 * Math.cos(1.15), 24 * Math.sin(1.15));
-      c.lineTo(-8 + 24 * Math.cos(1.15) - pull - 2, 0);
-      c.lineTo(-8 + 24 * Math.cos(1.15), -24 * Math.sin(1.15));
-      c.strokeStyle = '#f2ead0';
-      c.lineWidth = 1.6;
-      c.stroke();
-    } else {
-      c.rotate(ang);
-      limb(P, -14, 0, 46, 0, 4, '#7a5230');
-      glow(c, 50, 0, 20 + orbPulse, '#8af0ff', 0.9);
-      ell(P, 50, 0, 7 + orbPulse / 3, 7 + orbPulse / 3, '#c8fbff');
-    }
-    c.restore();
-  }
-
   function drawHero(ctx, b, t, skin) {
     const h = b.hero;
     const idx = HEROES.findIndex((x) => x.id === b.heroId);
@@ -228,7 +179,7 @@
     const dashing = b.time < h.dashUntil;
     const charging = b.time < h.chargeUntil;
     const swinging = h.attackCd > 0;
-    const p = swinging ? 1 - h.attackCd / T.ATTACK_COOLDOWN : 1;
+    const p = swinging ? 1 - h.attackCd / b.stats.cooldown : 1;
     const moving = Math.abs(h.vx) > 5 && h.onGround;
     const ph = h.x * 0.09;
     const fwd = h.vx * h.facing;
@@ -292,26 +243,11 @@
     ctx.beginPath();
     ctx.arc(5, -61, 1.7, 0, Math.PI * 2);
     ctx.fill();
-    GEAR[hd.id](P, c);
-    if (hd.special === 'shieldCharge') {
-      const sx = charging ? 22 : 12;
-      ell(P, sx, -38, charging ? 9 : 7, charging ? 22 : 16, '#a7afbb');
-      ell(P, sx + 1, -38, 3, 4, c.cape);
-    }
+    heroArt.GEAR[hd.id](P, c, { charging });
     // weapon arm and weapon
-    const type = b.stats.weaponType;
-    const ang = type === 'staff' ? (swinging ? lerp(-1.7, -0.6, p) : -1.3) : swinging ? lerp(-2.2, 0.8, p) : -0.9;
-    const hand = [12, type === 'bow' ? -42 : -40];
-    limb(P, 4, -46, hand[0], hand[1], 5, c.head);
-    ctx.translate(hand[0], hand[1]);
-    if (type === 'sword' && swinging && p < 0.85) {
-      ctx.beginPath();
-      ctx.arc(0, 0, 50, -2.2, ang);
-      ctx.strokeStyle = h.combo === 2 ? 'rgba(255,220,110,0.8)' : 'rgba(255,255,255,0.6)';
-      ctx.lineWidth = h.combo === 2 ? 12 : 7;
-      ctx.stroke();
-    }
-    drawWeapon(P, type, ang, p, swinging, swinging ? (1 - p) * 8 : Math.sin(t * 4) * 1.5);
+    limb(P, 4, -46, 12, -40, 5, c.head);
+    ctx.translate(12, -40);
+    heroArt.WEAPON_ART[b.stats.weaponType](P, { p, swinging, combo: h.combo, pulse: swinging ? (1 - p) * 8 : Math.sin(t * 4) * 1.5 });
     ctx.restore();
     ctx.shadowBlur = 0;
   }
@@ -611,25 +547,7 @@
         ctx.fill();
       }
     } else if (f.type === 'special') {
-      if (f.kind === 'arrowRain') {
-        ring(ctx, f.x, GROUND_Y, T.ARROW_RAIN_RADIUS, 'rgba(255,240,150,0.8)', 4);
-        for (let i = 0; i < 16; i++) {
-          const q = clamp(k * 1.4 - i * 0.025, 0, 1);
-          if (q <= 0 || q >= 1) continue;
-          const ax = f.x + jit(f.seed, i) * T.ARROW_RAIN_RADIUS;
-          const ay = GROUND_Y - (1 - q) * 420;
-          ctx.strokeStyle = '#f4ecd0';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(ax - 4, ay - 26);
-          ctx.lineTo(ax, ay);
-          ctx.stroke();
-        }
-      } else {
-        const color = f.kind === 'fireball' ? '#ff8a1a' : '#dfe5ee';
-        ring(ctx, f.x, f.sy, 20 + k * 90, color, 6 * (1 - k) + 1);
-        ring(ctx, f.x, f.sy, 10 + k * 60, '#ffffff', 3);
-      }
+      (heroArt.SPECIAL_ART[f.kind] || heroArt.SPECIAL_ART.shieldCharge)(ctx, f, k, T);
     } else if (sprites.FX_ART[f.type]) sprites.FX_ART[f.type](ctx, f, k);
     else if (f.type === 'phase') {
       for (let i = 0; i < 3; i++) ring(ctx, f.x, f.sy, 30 + ((k + i * 0.18) % 1) * 280, '#ff4a2a', 6);

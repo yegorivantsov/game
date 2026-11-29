@@ -153,15 +153,16 @@ test('buyChest costs 120, adds item, refuses at 119 coins', () => {
   assert.equal(r.ok, true);
   assert.equal(s.coins, 0);
   assert.equal(r.item.kind, 'weapon');
-  assert.equal(s.weapons.length, 4);
-  assert.deepEqual(s.weapons[3], {
-    uid: 'w4',
+  const n = WEAPONS.length; // one starter weapon per type, so the chest weapon is w(n+1)
+  assert.equal(s.weapons.length, n + 1);
+  assert.deepEqual(s.weapons[n], {
+    uid: `w${n + 1}`,
     type: 'sword',
     rarity: 0,
     level: 0,
     stones: [],
   });
-  assert.equal(s.nextUid, 5);
+  assert.equal(s.nextUid, n + 2);
 });
 
 test('openChest picks weapon 40% / stone 45% / skin 15% with fresh prefixed uids', () => {
@@ -175,11 +176,12 @@ test('openChest picks weapon 40% / stone 45% / skin 15% with fresh prefixed uids
   assert.equal(st.kind, 'stone');
   assert.equal(st2.kind, 'stone');
   assert.equal(sk.kind, 'skin');
-  assert.deepEqual([w.uid, st.uid, st2.uid, sk.uid], ['w4', 's5', 's6', 'k7']);
-  assert.equal(s.nextUid, 8);
-  assert.deepEqual(s.stones.map((x) => x.uid), ['s5', 's6']);
-  assert.deepEqual(s.skins, [{ uid: 'k7', rarity: sk.rarity }]);
-  assert.equal(s.weapons.at(-1).uid, 'w4');
+  const n = WEAPONS.length; // the starter weapons took w1..wn
+  assert.deepEqual([w.uid, st.uid, st2.uid, sk.uid], [`w${n + 1}`, `s${n + 2}`, `s${n + 3}`, `k${n + 4}`]);
+  assert.equal(s.nextUid, n + 5);
+  assert.deepEqual(s.stones.map((x) => x.uid), [`s${n + 2}`, `s${n + 3}`]);
+  assert.deepEqual(s.skins, [{ uid: `k${n + 4}`, rarity: sk.rarity }]);
+  assert.equal(s.weapons.at(-1).uid, `w${n + 1}`);
   assert.ok(['damage', 'crit', 'health', 'speed'].includes(st.stat));
   assert.ok(['damage', 'crit', 'health', 'speed'].includes(st2.stat));
 });
