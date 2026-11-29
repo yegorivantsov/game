@@ -171,3 +171,45 @@ test('the bot jumps a golem shockwave like a spore, never dashes from its windup
   for (let i = 0; i < 1500 && s.status === 'running'; i++) combat.stepBattle(s, botInput(s, rng), 1 / 30);
   assert.ok(s.enemies.some((e) => e.minion));
 });
+
+test('the bot dashes away from a meteor or pounce it notices (never from a volley), and a missed one is not dodged', () => {
+  const { botInput, REACTION_DELAY } = require('../tools/bot.js');
+  const combat = require('../js/combat.js');
+  const never = () => 0.99; // never misplays
+  const always = () => 0; // misplays every beat and misses every telegraph
+  const mk = (level, attack, rng) => {
+    const b = combat.createBattle({ heroId: 'bronn', levelIndex: level, seed: 4 });
+    b.hero.hp = b.hero.maxHp = 1e9;
+    const boss = b.enemies[0];
+    boss.x = b.hero.x + (attack === 'pounce' ? 400 : 350);
+    boss.cd = 99;
+    boss.state = 'windup';
+    boss.attack = attack;
+    boss.windupTotal = boss.timer = REACTION_DELAY + 0.1;
+    if (attack !== 'volley') boss.targetX = b.hero.x;
+    return [b, boss, rng];
+  };
+  const dashSeen = (b, boss, rng) => {
+    let dash = false;
+    let hurts = 0;
+    for (let i = 0; i < 24 && !dash; i++) {
+      const input = botInput(b, rng);
+      dash = dash || input.dash;
+      combat.stepBattle(b, input, 1 / 60);
+      hurts += b.events.filter((e) => e.type === 'hurt').length;
+    }
+    return { dash, hurts };
+  };
+  for (const [level, attack] of [[20, 'meteor'], [10, 'pounce']]) {
+    const [b, boss] = mk(level, attack);
+    assert.equal(boss.type, level === 20 ? 'sorcerer' : 'beast');
+    const r = dashSeen(b, boss, never);
+    assert.ok(r.dash, `${attack}: the bot dashes within 0.4 s`);
+    assert.equal(r.hurts, 0, `${attack}: and is not hit`);
+    const [m, mb] = mk(level, attack);
+    assert.equal(dashSeen(m, mb, always).dash, false, `${attack}: a missed telegraph is not dodged`);
+  }
+  // a volley is jumped, not dashed
+  const [v, vb] = mk(20, 'volley');
+  assert.equal(dashSeen(v, vb, never).dash, false);
+});

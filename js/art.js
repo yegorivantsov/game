@@ -378,67 +378,27 @@
       ell(P, 17, -7, 3.5, 3, '#f2e8ff');
       P.ctx.restore();
     },
-    troll(P, e, a) {
-      const tp = e.phase || 1;
-      const skin = mix('#7f8a6c', '#c0583a', (tp - 1) * 0.18);
-      const dark = mix(skin, '#000000', 0.3);
-      const charge = e.attack === 'charge' && e.state === 'attack';
-      if (tp >= 2) glow(P.ctx, 0, -80, 110, tp >= 3 ? '#ff3a1a' : '#ff9a2a', 0.2 + (tp - 2) * 0.12);
-      for (const s of [-1, 1]) {
-        const sw = a.walk ? Math.sin(a.ph + (s > 0 ? 0 : Math.PI)) * 9 : 0;
-        limb(P, s * 18, -50, s * 22 + sw + (charge ? -s * 6 : 0), -3, 24, dark);
-      }
-      limb(P, -30, -110, -40, -66 - a.roar * 40, 18, dark); // far arm
-      ell(P, 0, -88, 48, 44, skin);
-      ell(P, 6, -80, 28, 28, mix(skin, '#ffffff', 0.25));
-      shape(P, [[-30, -56], [30, -56], [26, -36], [0, -32], [-26, -36]], '#6b4528', true);
-      const hx = 18 + (charge ? 16 : 0) - a.wind * 8 - a.roar * 10;
-      const hy = -126 + (charge ? 8 : 0) - a.roar * 5;
-      ell(P, hx, hy, 23, 20, skin);
-      shape(P, [[hx - 4, hy - 8], [hx + 24, hy - 12], [hx + 20, hy - 3], [hx - 4, hy - 2]], dark, true); // brow
-      ell(P, hx + 12, hy - 1, 4.5, 4, tp >= 2 ? '#ff4a2a' : '#ffe34a');
-      if (a.roar) ell(P, hx + 12, hy + 11, 10, 8 + a.roar * 4, '#2a0c14');
-      shape(P, [[hx + 3, hy + 6], [hx + 6, hy - 6], [hx + 10, hy + 6]], '#f6f0dc', true);
-      shape(P, [[hx + 16, hy + 7], [hx + 20, hy - 5], [hx + 23, hy + 6]], '#f6f0dc', true);
-      const up = e.state === 'windup' ? a.wind : 0;
-      const rest = [52, -74];
-      const top = e.attack === 'slam' ? [4, -176] : [14, -160];
-      let hand = [lerp(rest[0], top[0], up), lerp(rest[1], top[1], up)];
-      let ang = lerp(1.25, -2.4, up);
-      if (e.state === 'attack' && !charge) {
-        hand = [lerp(rest[0], 76, a.strike), lerp(rest[1], -34, a.strike)];
-        ang = 1.25 + 0.4 * a.strike;
-      }
-      if (a.roar) {
-        hand = [62, -150];
-        ang = -1.0;
-      }
-      limb(P, 30, -112, hand[0], hand[1], 20, skin);
-      P.ctx.save();
-      P.ctx.translate(hand[0], hand[1]);
-      P.ctx.rotate(ang);
-      shape(P, [[-10, -5], [34, -6], [36, 6], [-10, 5]], '#6b4528', true);
-      shape(P, [[34, -16], [80, -20], [88, 0], [80, 20], [34, 16]], '#8a5c34', true);
-      ell(P, 56, -8, 4, 4, '#b8b2a8');
-      ell(P, 70, 8, 4, 4, '#b8b2a8');
-      P.ctx.restore();
-    },
   }, sprites.ENEMY_ART);
 
   // Telegraph: the ground zone the coming blow covers, drawn under the enemy (world space).
   function drawWarning(ctx, e, def, t) {
     const hw = T.ENEMY_BODY[e.type].hw;
     const prog = clamp(1 - e.timer / (e.windupTotal || def.windup), 0, 1);
+    const spot = { meteor: T.METEOR_RADIUS, pounce: T.POUNCE_RADIUS }[e.attack]; // hits a circle around a fixed target
     let x0;
     let x1;
     let y0 = 0;
     let top = T.ENEMY_BODY[e.type].h;
-    if (e.attack === 'slam') {
+    if (spot) {
+      [x0, x1, top] = [e.targetX - spot, e.targetX + spot, e.attack === 'meteor' ? 200 : 64];
+    } else if (e.attack === 'slam') {
       [x0, x1, top] = [e.x - T.SLAM_RADIUS, e.x + T.SLAM_RADIUS, 40];
     } else if (e.attack === 'charge') {
       [x0, x1, top] = [e.x, e.x + e.facing * (T.CHARGE_SPEED * T.CHARGE_TIME + hw), T.CHARGE_HIT_H];
     } else if (e.attack === 'shockwave') {
       [x0, x1, y0, top] = [e.x - T.SHOCKWAVE_RANGE, e.x + T.SHOCKWAVE_RANGE, 0, T.SHOCKWAVE_Y + T.PROJ_RADIUS * 2];
+    } else if (e.attack === 'volley') {
+      [x0, x1, y0, top] = [e.x, e.x + e.facing * T.VOLLEY_RANGE, 0, T.VOLLEY_Y + T.PROJ_RADIUS * 2];
     } else if (def.ranged) {
       [x0, x1, y0, top] = [e.x, e.x + e.facing * T.ENEMY_SHOT[e.attack].range, 16, 28];
     } else {
@@ -455,6 +415,13 @@
     ctx.setLineDash([10, 8]);
     ctx.strokeRect(lo, GROUND_Y - y0 - top, w, top - y0);
     ctx.setLineDash([]);
+    if (e.attack === 'pounce') sprites.leapArc(ctx, e.x, e.targetX, GROUND_Y, T.POUNCE_ARC);
+    if (e.attack === 'meteor') {
+      ctx.save();
+      ctx.translate(e.targetX, GROUND_Y);
+      sprites.meteorFall(ctx, prog);
+      ctx.restore();
+    }
   }
 
   function drawBadge(ctx, x, y, t) {
@@ -515,13 +482,13 @@
     }
     if (e.hp < e.maxHp || boss) {
       const w = boss ? 120 : 46;
-      const y = GROUND_Y - bd.h - (boss ? 34 : 16);
+      const y = GROUND_Y - e.y - bd.h - (boss ? 34 : 16);
       ctx.fillStyle = INK;
       ctx.fillRect(e.x - w / 2 - 2, y - 2, w + 4, 9);
       ctx.fillStyle = '#e04040';
       ctx.fillRect(e.x - w / 2, y, w * clamp(e.hp / e.maxHp, 0, 1), 5);
     }
-    if (winding) drawBadge(ctx, e.x, GROUND_Y - bd.h - (boss ? 62 : 40), t);
+    if (winding) drawBadge(ctx, e.x, GROUND_Y - e.y - bd.h - (boss ? 62 : 40), t);
   }
 
   // ---------- projectiles ----------
@@ -555,7 +522,7 @@
 
   // ---------- effects (hit sparks, bursts, rings) and screen shake ----------
 
-  const FX_LIFE = { hit: 0.28, hurt: 0.4, dash: 0.3, enemyDead: 0.55, special: 0.8, phase: 1.2, blink: 0.45 };
+  const FX_LIFE = { hit: 0.28, hurt: 0.4, dash: 0.3, enemyDead: 0.55, special: 0.8, phase: 1.2, blink: 0.45, impact: 0.5 };
   const SHAKE = { hit: [1.5, 0.1], hurt: [7, 0.3], enemyDead: [3, 0.25], special: [3, 0.2], phase: [10, 0.6] };
   const fx = { b: null, events: null, last: 0, n: 0, list: [] };
 
@@ -663,7 +630,7 @@
         ring(ctx, f.x, f.sy, 20 + k * 90, color, 6 * (1 - k) + 1);
         ring(ctx, f.x, f.sy, 10 + k * 60, '#ffffff', 3);
       }
-    } else if (f.type === 'blink') sprites.FX_ART.blink(ctx, f, k);
+    } else if (sprites.FX_ART[f.type]) sprites.FX_ART[f.type](ctx, f, k);
     else if (f.type === 'phase') {
       for (let i = 0; i < 3; i++) ring(ctx, f.x, f.sy, 30 + ((k + i * 0.18) % 1) * 280, '#ff4a2a', 6);
     }

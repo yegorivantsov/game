@@ -169,6 +169,8 @@ test('enemy rows carry a role and the attacks their art and AI must telegraph', 
     bat: ['fast', ['melee']],
     troll: ['boss', ['melee', 'slam', 'charge']],
     golem: ['boss', ['melee', 'slam', 'shockwave']],
+    sorcerer: ['boss', ['volley', 'meteor']],
+    beast: ['boss', ['melee', 'pounce', 'charge']],
   });
 });
 
@@ -230,20 +232,13 @@ const SPEC_TWISTS = {
   shadowLord: [1, 0.85, { enemy: 'imp', count: 2 }],
 };
 
-// Until Task 7 these rows keep the placeholder archetype 'troll' although the spec makes them sorcerer / beast, and
-// the troll's own cooldown (0.8, tuned in the demo) cannot take their x0.9 / x0.85; from the moment a row gets its
-// real archetype the check below applies to it.
-const PLACEHOLDER_ARCHETYPE = new Set(['stormCaller', 'lavaHound', 'shadowLord']);
-
 test('boss rows: twists equal the spec table, cooldown x mult >= 0.8, hpMult 0.8-1.25, summon is a normal enemy', () => {
   assert.deepEqual(data.BOSSES.map((b) => b.id), Object.keys(SPEC_TWISTS));
   const normal = new Set(data.ENEMIES.filter((e) => e.role !== 'boss').map((e) => e.id));
   for (const b of data.BOSSES) {
     assert.deepEqual([b.speedMult, b.cooldownMult, b.summon], SPEC_TWISTS[b.id], `${b.id} twists`);
     assert.ok(b.hpMult >= 0.8 && b.hpMult <= 1.25, `${b.id} hpMult ${b.hpMult}`);
-    if (!(PLACEHOLDER_ARCHETYPE.has(b.id) && b.archetype === 'troll')) {
-      assert.ok(TUNING.ENEMY_COOLDOWN[b.archetype] * b.cooldownMult >= 0.8, `${b.id} cooldown`);
-    }
+    assert.ok(TUNING.ENEMY_COOLDOWN[b.archetype] * b.cooldownMult >= 0.8, `${b.id} cooldown`);
     if (b.summon !== null) {
       assert.ok(normal.has(b.summon.enemy), `${b.id} summons a normal enemy`);
       assert.ok(Number.isInteger(b.summon.count) && b.summon.count >= 1 && b.summon.count <= 3, `${b.id} count`);
@@ -255,4 +250,24 @@ test('the golem is the archetype of worlds 3, 6, 10 and 12', () => {
   const golems = data.BOSSES.map((b, i) => [b.archetype, i + 1]).filter(([a]) => a === 'golem').map(([, w]) => w);
   assert.deepEqual(golems, [3, 6, 10, 12]);
   assert.equal(enemy('golem').hp, 6 * enemy('goblin').hp);
+});
+
+// The spec's boss table, literally: archetype per world.
+const SPEC_ARCHETYPES = [
+  'troll', 'beast', 'golem', 'sorcerer', 'beast', 'golem', 'sorcerer', 'troll',
+  'beast', 'golem', 'sorcerer', 'golem', 'troll', 'beast', 'sorcerer',
+];
+
+test('BOSSES archetypes equal the spec table; every boss archetype has 6x goblin hp and a real cooldown', () => {
+  assert.deepEqual(data.BOSSES.map((b) => b.archetype), SPEC_ARCHETYPES);
+  const bosses = data.ENEMIES.filter((e) => e.role === 'boss');
+  assert.deepEqual(bosses.map((e) => e.id).sort(), ['beast', 'golem', 'sorcerer', 'troll']);
+  for (const e of bosses) {
+    assert.equal(e.hp, 6 * enemy('goblin').hp, `${e.id} hp`);
+    assert.ok(TUNING.ENEMY_COOLDOWN[e.id] >= 0.8, `${e.id} cooldown`);
+  }
+  // the new archetypes need a real cooldown, not the troll's 0.8 floor: their x0.9 / x0.85 twists must stay >= 0.8
+  for (const id of ['sorcerer', 'beast']) assert.ok(TUNING.ENEMY_COOLDOWN[id] >= 0.95, `${id} cooldown`);
+  assert.equal(enemy('sorcerer').ranged, true);
+  assert.ok(enemy('beast').speed >= enemy('troll').speed, 'the beast is at least as fast as the troll');
 });

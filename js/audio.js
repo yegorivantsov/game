@@ -74,6 +74,11 @@
       ],
       noise: { dur: 0.4, vol: 0.3 },
     },
+    // a meteor or a pounce lands
+    impact: {
+      tones: [{ type: 'sine', f0: 150, f1: 45, dur: 0.3, vol: 0.5 }],
+      noise: { dur: 0.25, vol: 0.35 },
+    },
   };
 
   // Music: one step = an eighth note. Patterns are scale degrees of the minor pentatonic

@@ -392,29 +392,28 @@
     },
   ];
 
-  // Same order as WORLDS. archetype: which boss AI and art (an ENEMIES id with role 'boss'; the beast and sorcerer
-  // rows stay on the troll until those archetypes land). Twists: speedMult (walking speed), cooldownMult (its
-  // attack cooldowns; ENEMY_COOLDOWN x mult stays >= 0.8 s), hpMult (0.8-1.25, tuning only), summon ({enemy, count}
-  // arrive at each phase change and vanish with the boss) or null.
+  // Same order as WORLDS. archetype: which boss AI and art (an ENEMIES id with role 'boss'). Twists: speedMult
+  // (walking speed), cooldownMult (its attack cooldowns; ENEMY_COOLDOWN x mult stays >= 0.8 s), hpMult (0.8-1.25, tuning
+  // only), summon ({enemy, count} arrive at each phase change and vanish with the boss) or null.
   const bossRow = (id, name, archetype, tint, twist) =>
     Object.assign({ id, name, archetype, tint, speedMult: 1, cooldownMult: 1, hpMult: 1, summon: null }, twist);
   const hue = (color, k = 0.3) => ({ color, k });
   const BOSSES = [
     bossRow('troll', 'Ancient Troll', 'troll', null),
-    bossRow('marshSnapper', 'Marsh Snapper', 'troll', hue('#3a8a4a')),
+    bossRow('marshSnapper', 'Marsh Snapper', 'beast', hue('#3a8a4a')),
     bossRow('magmaGolem', 'Magma Golem', 'golem', hue('#ff6a1a')),
-    bossRow('frostWitch', 'Frost Witch', 'troll', hue('#7ac8ff')),
-    bossRow('duneLion', 'Dune Lion', 'troll', hue('#e8a030'), { speedMult: 1.15 }),
+    bossRow('frostWitch', 'Frost Witch', 'sorcerer', hue('#7ac8ff')),
+    bossRow('duneLion', 'Dune Lion', 'beast', hue('#e8a030'), { speedMult: 1.15 }),
     bossRow('crystalGolem', 'Crystal Golem', 'golem', hue('#3ae0f0'), { summon: { enemy: 'bat', count: 2 } }),
-    bossRow('stormCaller', 'Storm Caller', 'troll', hue('#6a7ac8'), { cooldownMult: 0.9 }),
+    bossRow('stormCaller', 'Storm Caller', 'sorcerer', hue('#6a7ac8'), { cooldownMult: 0.9 }),
     bossRow('graveTroll', 'Grave Troll', 'troll', hue('#8a7ab8'), { summon: { enemy: 'skeleton', count: 2 } }),
-    bossRow('thunderApe', 'Thunder Ape', 'troll', hue('#c8b02a'), { speedMult: 1.2 }),
+    bossRow('thunderApe', 'Thunder Ape', 'beast', hue('#c8b02a'), { speedMult: 1.2 }),
     bossRow('coralColossus', 'Coral Colossus', 'golem', hue('#e8607a'), { summon: { enemy: 'wolf', count: 2 } }),
-    bossRow('skyQueen', 'Sky Queen', 'troll', hue('#f0d050'), { summon: { enemy: 'bat', count: 2 } }),
+    bossRow('skyQueen', 'Sky Queen', 'sorcerer', hue('#f0d050'), { summon: { enemy: 'bat', count: 2 } }),
     bossRow('clockworkTitan', 'Clockwork Titan', 'golem', hue('#c88030'), { cooldownMult: 0.85 }),
     bossRow('brambleKing', 'Bramble King', 'troll', hue('#c83a6a'), { speedMult: 1.2, summon: { enemy: 'goblin', count: 2 } }),
-    bossRow('lavaHound', 'Lava Hound', 'troll', hue('#ff3a1a', 0.33), { speedMult: 1.25, cooldownMult: 0.9 }),
-    bossRow('shadowLord', 'Shadow Lord', 'troll', hue('#9a2ae0', 0.33), { cooldownMult: 0.85, summon: { enemy: 'imp', count: 2 } }),
+    bossRow('lavaHound', 'Lava Hound', 'beast', hue('#ff3a1a', 0.33), { speedMult: 1.25, cooldownMult: 0.9 }),
+    bossRow('shadowLord', 'Shadow Lord', 'sorcerer', hue('#9a2ae0', 0.33), { cooldownMult: 0.85, summon: { enemy: 'imp', count: 2 } }),
   ];
 
   // Stages 1-4 as tuned for world 1, with each enemy replaced by its roster slot.

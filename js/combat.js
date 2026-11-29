@@ -55,10 +55,12 @@
       golem: { hw: 62, h: 150 },
       skeleton: { hw: 24, h: 66 },
       imp: { hw: 18, h: 60 },
+      sorcerer: { hw: 34, h: 150 },
+      beast: { hw: 50, h: 95 },
       bat: { hw: 24, h: 78 }, // hovers (art), but its box covers the drawn bat and reaches the ground: swords hit it
     },
-    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160, golem: 170, skeleton: 92, imp: 450, bat: 70 }, // centre-to-centre
-    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8, golem: 1.0, skeleton: 1.3, imp: 2.0, bat: 1.0 },
+    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160, golem: 170, skeleton: 92, imp: 450, bat: 70, sorcerer: 520, beast: 120 }, // centre-to-centre; the sorcerer's: how far it shoots
+    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8, golem: 1.0, skeleton: 1.3, imp: 2.0, bat: 1.0, sorcerer: 1.0, beast: 1.0 },
     ENEMY_COOLDOWN_JITTER: 0.4,
     ENEMY_SPEED_JITTER: 0.15, // each enemy walks at speed x(1 +- jitter)
     ENEMY_RECOVER: 0.35, // 'attack' state duration after the blow
@@ -482,15 +484,10 @@
 
   function chooseAttack(b, e, def, dist) {
     const reach = tuned('ENEMY_REACH', e.type);
-    if (def.ranged) {
+    if (e.phase) bosses.choose(b, e, def, dist, bossApi);
+    else if (def.ranged) {
       if (dist <= reach) startAttack(b, e, def.attacks[0], def.windup);
-      return;
-    }
-    if (!e.phase) {
-      if (dist <= reach * 0.9) startAttack(b, e, 'melee', def.windup);
-      return;
-    }
-    bosses.choose(b, e, def, dist, bossApi);
+    } else if (dist <= reach * 0.9) startAttack(b, e, 'melee', def.windup);
   }
 
   function resolveAttack(b, e) {
@@ -513,7 +510,7 @@
   }
 
   // What the boss module may use of combat (it never requires this file).
-  const bossApi = { TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, alive, body, clamp };
+  const bossApi = { TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, blink, alive, body, clamp };
 
   // An imp whose hero came too close teleports RANGED_KEEP away from him, on the side with more room.
   function blink(b, e) {
@@ -588,6 +585,7 @@
         e.roarUntil = b.time + TUNING.BOSS_ROAR_TIME;
         e.state = 'idle';
         e.attack = null;
+        e.y = 0; // a beast roaring mid-pounce comes down
         emit(b, 'phase', e.x, body(e.type).h);
         bosses.onPhase(b, e, bossApi);
       }

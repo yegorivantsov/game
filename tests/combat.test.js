@@ -1177,3 +1177,298 @@ test('a boss level with summons is deterministic (level 40)', () => {
     Math.random = realRandom;
   }
 });
+
+// ---------- boss module: sorcerer and beast ----------
+
+// Steps until `pred()` holds (checking before each step); returns the events of the steps taken. Fails if it never does.
+function until(b, pred, seconds, held = {}) {
+  const out = [];
+  for (let i = 0; i < Math.round(seconds / FRAME); i++) {
+    if (pred()) return out;
+    combat.stepBattle(b, inp(held), FRAME);
+    for (const ev of b.events) out.push(Object.assign({ t: b.time }, ev));
+  }
+  assert.ok(pred(), 'condition not reached in time');
+  return out;
+}
+
+// A boss fight at `levelIndex`, the boss placed `gap` px right of the hero, in `phase` (roar over), ready to attack.
+function placed(levelIndex, gap, phase = 1, heroId = 'bronn') {
+  const [b, e] = bossFight(levelIndex, { heroId });
+  e.x = b.hero.x + gap;
+  e.phase = phase;
+  e.roarUntil = -1;
+  e.cd = 0;
+  e.blinkUntil = 0;
+  return [b, e];
+}
+
+// Keeps the boss re-arming until its next windup is `attack`; returns the events of the steps taken.
+function untilWindup(b, e, attack, seconds = 40) {
+  return until(
+    b,
+    () => {
+      if (e.state === 'idle') e.cd = 0;
+      return e.state === 'windup' && e.attack === attack;
+    },
+    seconds
+  );
+}
+
+test('sorcerer keeps its distance and fires a 3-bolt volley that jumping avoids', () => {
+  const [a, s] = bossFight(20);
+  assert.equal(s.type, 'sorcerer');
+  assert.equal(s.bossId, 'frostWitch');
+  assert.deepEqual(data.ENEMIES.find((d) => d.id === 'sorcerer').attacks, ['volley', 'meteor']);
+  // close by, it backs off to RANGED_KEEP; far away, it approaches to it
+  s.x = a.hero.x + 80;
+  s.cd = 99;
+  run(a, 6);
+  assert.ok(Math.abs(Math.abs(s.x - a.hero.x) - TUNING.RANGED_KEEP) <= TUNING.RANGED_BAND + 10, `gap ${s.x - a.hero.x}`);
+  const far = bossFight(20);
+  far[1].x = 1500;
+  far[1].cd = 99;
+  run(far[0], 12);
+  assert.ok(Math.abs(far[1].x - far[0].hero.x) <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `gap ${far[1].x - far[0].hero.x}`);
+
+  // one windup, then three bolts VOLLEY_GAP apart, flying toward the hero
+  function volley() {
+    const [b, sorc] = placed(20, TUNING.RANGED_KEEP);
+    const tele = untilWindup(b, sorc, 'volley');
+    assert.equal(count(tele, 'telegraph'), 1);
+    assert.ok(sorc.windupTotal >= 0.4);
+    const t0 = b.time;
+    const seen = new Map(); // bolt id -> time it appeared
+    const hurts = [];
+    for (let i = 0; i < 60; i++) {
+      sorc.cd = 99; // exactly one volley
+      combat.stepBattle(b, inp({}), FRAME);
+      for (const p of b.projectiles) if (!seen.has(p.id)) seen.set(p.id, b.time);
+      if (count(b.events, 'hurt')) hurts.push(b.time);
+    }
+    return { b, sorc, t0, seen, hurts, tele };
+  }
+  const v = volley();
+  const times = [...v.seen.values()];
+  assert.equal(times.length, TUNING.VOLLEY_COUNT);
+  assert.equal(TUNING.VOLLEY_COUNT, 3);
+  assert.ok(times[0] - v.t0 >= 0.4 - FRAME, `first bolt ${times[0] - v.t0} s after the telegraph`);
+  assert.ok(Math.abs(times[1] - times[0] - TUNING.VOLLEY_GAP) <= FRAME && Math.abs(times[2] - times[1] - TUNING.VOLLEY_GAP) <= FRAME, `gaps ${times}`);
+  assert.ok(v.hurts.length >= 1, 'standing still is hit');
+  assert.ok(v.hurts[0] - v.t0 >= 0.4, 'nothing hurts during the windup');
+
+  // one well-timed jump clears all three bolts
+  const [b, sorc] = placed(20, TUNING.RANGED_KEEP);
+  untilWindup(b, sorc, 'volley');
+  let hurts = 0;
+  let jumped = false;
+  for (let i = 0; i < 90; i++) {
+    sorc.cd = 99;
+    const near = b.projectiles.some((p) => p.kind === 'volley' && Math.sign(b.hero.x - p.x) === Math.sign(p.vx) && (Math.abs(b.hero.x - p.x) - 26) / Math.abs(p.vx) <= 0.12);
+    const jump = near && b.hero.onGround && !jumped;
+    jumped = jumped || jump;
+    combat.stepBattle(b, inp({ jump }), FRAME);
+    hurts += count(b.events, 'hurt');
+  }
+  assert.ok(jumped);
+  assert.equal(hurts, 0, 'one jump avoids the whole volley');
+  assert.equal(b.projectiles.length, 0);
+});
+
+test('meteor lands where the hero stood: staying hurts, walking 200 px away does not', () => {
+  const setup = () => {
+    const [b, s] = placed(20, 450, 2, 'lirel');
+    const tele = untilWindup(b, s, 'meteor');
+    assert.ok(count(tele, 'telegraph') >= 1);
+    assert.ok(close(s.targetX, b.hero.x, 5), 'the target is the hero spot at the start of the windup');
+    // earlier volleys may have hurt him: start the experiment clean
+    Object.assign(b.hero, { hp: b.hero.maxHp, invulnUntil: 0, kbVx: 0 });
+    b.projectiles = [];
+    assert.ok(s.windupTotal >= 0.4);
+    return [b, s];
+  };
+  const keep = (s) => (s.cd = 99);
+  // phase 1 never throws meteors
+  const [p1, s1] = placed(20, TUNING.RANGED_KEEP, 1);
+  const seen = new Set();
+  for (let i = 0; i < 900; i++) {
+    if (s1.state === 'idle') s1.cd = 0;
+    combat.stepBattle(p1, inp({}), FRAME);
+    if (s1.state === 'windup') seen.add(s1.attack);
+  }
+  assert.ok(seen.has('volley') && !seen.has('meteor'), `phase 1 attacks ${[...seen]}`);
+
+  // staying: no damage before the windup is over, then a hit
+  const [b, s] = setup();
+  const t0 = b.time;
+  keep(s);
+  const ev = [];
+  while (!count(ev, 'hurt') && b.time - t0 < 3) {
+    combat.stepBattle(b, inp({}), FRAME);
+    for (const e of b.events) ev.push(e);
+    if (!count(ev, 'hurt')) assert.equal(b.hero.hp, b.hero.maxHp);
+    keep(s);
+  }
+  assert.equal(count(ev, 'hurt'), 1, 'standing on the spot is hit');
+  assert.ok(b.time - t0 >= s.windupTotal - FRAME, `hit ${b.time - t0} s after the telegraph`);
+
+  // regardless of height: a hero in the air above the spot is hit
+  const [h, hs] = setup();
+  keep(hs);
+  until(h, () => hs.timer <= FRAME * 1.5, 3);
+  h.hero.y = 90;
+  h.hero.vy = 0;
+  h.hero.onGround = false;
+  assert.equal(count(run(h, 3 * FRAME), 'hurt'), 1, 'a jump does not dodge a meteor');
+
+  // walking 200 px away during the windup avoids it entirely
+  const [w, ws] = setup();
+  keep(ws);
+  const x0 = w.hero.x;
+  let hurts = 0;
+  while (ws.state === 'windup') {
+    combat.stepBattle(w, inp({ left: w.hero.x > 100 && x0 > 250, right: x0 <= 250 }), FRAME);
+    hurts += count(w.events, 'hurt');
+    keep(ws);
+  }
+  assert.ok(Math.abs(w.hero.x - x0) >= 200, `walked ${Math.abs(w.hero.x - x0)} px`);
+  run(w, 0.3);
+  assert.equal(hurts + count(run(w, 0.3), 'hurt'), 0, 'no damage 200 px away');
+});
+
+test('sorcerer blinks away from phase 2 when the hero is close, never in phase 1', () => {
+  const [p1, s1] = placed(20, 100, 1);
+  s1.cd = 99;
+  assert.equal(count(run(p1, 1.5), 'blink'), 0, 'phase 1 backs off on foot');
+
+  const [b, s] = placed(20, 100, 2);
+  s.cd = 99;
+  const ev = run(b, 0.3);
+  assert.equal(count(ev, 'blink'), 1);
+  assert.ok(Math.abs(Math.abs(s.x - b.hero.x) - TUNING.RANGED_KEEP) <= 1, `landed ${Math.abs(s.x - b.hero.x)} px away`);
+  assert.ok(s.x >= TUNING.ENEMY_BODY.sorcerer.hw && s.x <= TUNING.ARENA_W - TUNING.ENEMY_BODY.sorcerer.hw);
+  // no second blink inside the cooldown, even when the hero closes in again
+  b.hero.x = s.x - 60;
+  const again = run(b, TUNING.BLINK_COOLDOWN - 0.6);
+  assert.equal(count(again, 'blink'), 0);
+  // it finishes a telegraphed attack first
+  const [c, cs] = placed(20, 100, 2);
+  cs.cd = 0;
+  const first = run(c, 0.2);
+  assert.equal(count(first, 'blink') + count(first, 'telegraph') >= 1, true);
+});
+
+test('beast pounces onto the hero\'s spot; dashing out avoids it', () => {
+  const setup = () => {
+    const [b, e] = placed(10, 400);
+    assert.equal(e.type, 'beast');
+    assert.equal(e.bossId, 'marshSnapper');
+    const tele = until(b, () => e.state === 'windup', 3);
+    assert.equal(count(tele, 'telegraph'), 1);
+    assert.equal(e.attack, 'pounce', 'phase 1 pounces at range');
+    assert.ok(e.windupTotal >= 0.4);
+    assert.equal(e.targetX, b.hero.x, 'the spot is fixed when the windup starts');
+    return [b, e];
+  };
+  // standing: no damage during the windup, the leap crosses the gap, the landing hurts
+  const [b, e] = setup();
+  const target = e.targetX;
+  const t0 = b.time;
+  let landedAt = null;
+  let hurtAt = null;
+  for (let i = 0; i < 120 && hurtAt === null; i++) {
+    e.cd = 99;
+    combat.stepBattle(b, inp({}), FRAME);
+    if (count(b.events, 'hurt')) hurtAt = b.time;
+    if (e.state === 'attack' && e.y === 0 && landedAt === null) landedAt = b.time;
+  }
+  assert.ok(hurtAt !== null && hurtAt - t0 >= e.windupTotal + TUNING.POUNCE_TIME - 2 * FRAME, `hurt ${hurtAt - t0} s after the telegraph`);
+  assert.ok(close(e.x, target, 1), `landed at ${e.x}, target ${target}`);
+  assert.equal(e.y, 0);
+
+  // mid-leap the beast is in the air
+  const [c, ce] = setup();
+  let maxY = 0;
+  for (let i = 0; i < 60; i++) {
+    ce.cd = 99;
+    combat.stepBattle(c, inp({}), FRAME);
+    maxY = Math.max(maxY, ce.y);
+  }
+  assert.ok(maxY > 40, `leap height ${maxY}`);
+
+  // dashing out (away from the spot) before it lands: no damage
+  const [d, de] = setup();
+  let hurts = 0;
+  let dashed = false;
+  for (let i = 0; i < 90; i++) {
+    de.cd = 99;
+    const dash = !dashed && de.timer <= 0.35 && de.state === 'windup';
+    dashed = dashed || dash;
+    combat.stepBattle(d, inp({ dash, left: true }), FRAME);
+    hurts += count(d.events, 'hurt');
+  }
+  assert.ok(dashed);
+  assert.ok(Math.abs(d.hero.x - de.targetX) > TUNING.POUNCE_RADIUS, 'the hero left the spot');
+  assert.equal(hurts, 0, 'the dash avoids the pounce');
+});
+
+test('beast charges from phase 2 and twice in phase 3, each charge preceded by a telegraph >= 0.4 s earlier', () => {
+  const chargeSeqs = (phase, seed) => {
+    const [b, e] = placed(10, 900, phase);
+    b.hero.x = 200;
+    e.x = 1300;
+    // log every telegraph and the moment a charge starts running; no blow may land inside a fresh windup
+    const log = [];
+    let lastTele = null;
+    let prevState = e.state;
+    for (let i = 0; i < 30 * 8; i++) {
+      if (e.state === 'idle' && e.attack === null && log.filter((l) => l.k === 'charge').length >= (phase >= 3 ? 2 : 1)) e.cd = 99;
+      combat.stepBattle(b, inp({}), FRAME);
+      for (const ev of b.events) {
+        if (ev.type === 'telegraph') {
+          lastTele = b.time;
+          log.push({ k: 'tele', attack: e.attack, t: b.time, total: e.windupTotal });
+        }
+        if (ev.type === 'hurt' && lastTele !== null) assert.ok(b.time - lastTele >= 0.4 - FRAME, `hurt ${b.time - lastTele} s after a telegraph`);
+      }
+      if (e.state === 'attack' && e.attack === 'charge' && prevState === 'windup') log.push({ k: 'charge', t: b.time });
+      prevState = e.state;
+    }
+    return log;
+  };
+  const p2 = chargeSeqs(2);
+  assert.equal(p2.filter((l) => l.k === 'charge').length, 1, 'one charge in phase 2');
+  assert.ok(p2.find((l) => l.k === 'tele').total >= 0.4);
+  const p3 = chargeSeqs(3);
+  const charges = p3.filter((l) => l.k === 'charge');
+  assert.equal(charges.length, 2, `phase 3 charges twice: ${JSON.stringify(p3)}`);
+  const teles = p3.filter((l) => l.k === 'tele' && l.attack === 'charge');
+  assert.equal(teles.length, 2, `each charge has its own telegraph: ${JSON.stringify(p3)}`);
+  for (const [i, c] of charges.entries()) {
+    assert.ok(c.t - teles[i].t >= 0.4 - FRAME, `charge ${i + 1} ${c.t - teles[i].t} s after its telegraph`);
+    assert.ok(teles[i].total >= 0.4);
+  }
+  assert.ok(teles[1].t > charges[0].t, 'the second telegraph comes after the first charge started');
+  // phase 1 never charges
+  const [b, e] = placed(10, 900, 1);
+  const seen = new Set();
+  for (let i = 0; i < 300; i++) {
+    if (e.state === 'idle') e.cd = 0;
+    combat.stepBattle(b, inp({}), FRAME);
+    if (e.state === 'windup') seen.add(e.attack);
+  }
+  assert.ok(seen.has('pounce') && !seen.has('charge'), `phase 1 attacks ${[...seen]}`);
+});
+
+test('a beast that changes phase in mid-leap lands where it is and roars on the ground', () => {
+  const [b, e] = placed(10, 400);
+  until(b, () => e.state === 'windup', 3);
+  until(b, () => e.state === 'attack' && e.y > 20, 3);
+  e.hp = e.maxHp * 0.5; // phase 2 while airborne
+  run(b, 3 * FRAME);
+  assert.equal(e.phase, 2);
+  assert.equal(e.y, 0);
+  assert.equal(e.state, 'idle');
+  run(b, 0.5);
+  assert.equal(e.y, 0);
+});

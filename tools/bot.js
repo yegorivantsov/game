@@ -28,8 +28,18 @@ function alive(e) {
   return e.state !== 'dead';
 }
 
-// The hit area of an enemy attack that is being wound up, as a centre distance.
+// Attacks that are jumped like a spore, not outrun; the meteor and the pounce hit a spot fixed at windup start (e.targetX).
+const JUMPED = new Set(['shockwave', 'volley']);
+const SPOT_ATTACK = { meteor: TUNING.METEOR_RADIUS, pounce: TUNING.POUNCE_RADIUS };
+
+// Where an enemy attack that is being wound up will land (its own spot for most, the fixed target for a meteor or pounce).
+function threatSpot(e) {
+  return SPOT_ATTACK[e.attack] === undefined ? e.x : e.targetX;
+}
+
+// The hit area of an enemy attack that is being wound up, as a distance from its spot.
 function threatReach(e) {
+  if (SPOT_ATTACK[e.attack] !== undefined) return SPOT_ATTACK[e.attack] + 30;
   if (e.attack === 'slam') return TUNING.SLAM_RADIUS + 40;
   if (e.attack === 'charge') return TUNING.ARENA_W;
   return TUNING.ENEMY_REACH[e.type] + TUNING.HERO_HALF_W + 30;
@@ -63,14 +73,16 @@ function decide(b, m, rng, profile) {
   }
 
   // Dodge: an enemy blow is about to land (accounting for the reaction delay) -> dash away from it. Projectile attacks
-  // (a spore, an ember, the golem's shockwave) are not dashed: the rule below jumps the projectile instead.
+  // (a spore, an ember, the golem's shockwave, the sorcerer's volley) are not dashed: the rule below jumps the projectile
+  // instead. A meteor or pounce is dashed out of the spot it will hit, wherever its caster stands.
   for (const e of b.enemies) {
-    if (!alive(e) || e.state !== 'windup' || ENEMY_BY_ID[e.type].ranged || e.attack === 'shockwave') continue;
+    if (!alive(e) || e.state !== 'windup' || JUMPED.has(e.attack) || (e.phase === undefined && ENEMY_BY_ID[e.type].ranged)) continue;
     if (m.missed.has(e.id)) continue;
     const late = e.timer - delay;
-    if (late > 0 && late <= 0.17 && Math.abs(e.x - h.x) <= threatReach(e) && h.dashCd <= delay) {
+    const spot = threatSpot(e);
+    if (late > 0 && late <= 0.17 && Math.abs(spot - h.x) <= threatReach(e) && h.dashCd <= delay) {
       input.dash = true;
-      const away = h.x >= e.x ? 1 : -1;
+      const away = h.x >= spot ? 1 : -1;
       const room = away > 0 ? TUNING.ARENA_W - h.x : h.x;
       const dir = room > 120 ? away : -away;
       input.right = dir > 0;

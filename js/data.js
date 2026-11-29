@@ -73,6 +73,10 @@
     { id: 'troll', name: 'Troll', role: 'boss', attacks: ['melee', 'slam', 'charge'], hp: 204, damage: 5.5, speed: 350, windup: 0.8 },
     // The golem is slower than the troll and slams from phase 1; its numbers are provisional until the balance tasks.
     { id: 'golem', name: 'Golem', role: 'boss', attacks: ['melee', 'slam', 'shockwave'], hp: 204, damage: 5.5, speed: 240, windup: 0.9 },
+    // The sorcerer keeps its distance (ranged) and its blink and meteor start in phase 2 (bosses.js); the beast is as
+    // fast as the troll and quicker to strike. Provisional numbers until the balance tasks.
+    { id: 'sorcerer', name: 'Sorcerer', role: 'boss', attacks: ['volley', 'meteor'], hp: 204, damage: 5.5, speed: 200, windup: 0.7, ranged: true },
+    { id: 'beast', name: 'Beast', role: 'boss', attacks: ['melee', 'pounce', 'charge'], hp: 204, damage: 5.5, speed: 360, windup: 0.6 },
     // Provisional stats for the new archetypes (tuned in the balance tasks): the skeleton is a sturdier, slower,
     // longer-reaching goblin; the imp a mushroom that blinks away; the bat a lighter, quicker wolf that hovers.
     { id: 'skeleton', name: 'Skeleton', role: 'melee', attacks: ['melee'], hp: 46, damage: 33, speed: 170, windup: 0.6 },
