@@ -169,3 +169,27 @@ test('wrapIndex wraps both ways and survives empty lists', () => {
   assert.equal(flow.wrapIndex(1, 1, 3), 2);
   assert.equal(flow.wrapIndex(0, 1, 0), 0);
 });
+
+test('recoveryPlan: first error goes to a clean hub, repeated errors start fresh in memory and never persist', () => {
+  const first = flow.recoveryPlan(1);
+  assert.equal(first.fresh, false);
+  assert.equal(first.screen, 'hub');
+  assert.equal(first.resetView, true, 'a broken tab/selection must not be drawn again');
+  for (const n of [2, 3, 10]) {
+    const p = flow.recoveryPlan(n);
+    assert.equal(p.fresh, true, `error ${n}`);
+    assert.equal(p.persist, false, 'the stored save must survive until the player acts');
+    assert.equal(p.resetView, true);
+  }
+  assert.equal(flow.recoveryPlan(1).persist, false);
+});
+
+test('backupStored copies the old raw save under its own key and survives a throwing storage', () => {
+  const map = new Map([['k', '{"coins":99}']]);
+  const storage = { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, v) };
+  assert.equal(flow.backupStored(storage, 'k.backup', map.get('k')), true);
+  assert.equal(map.get('k.backup'), '{"coins":99}');
+  assert.equal(map.get('k'), '{"coins":99}');
+  assert.equal(flow.backupStored(null, 'k.backup', 'x'), false);
+  assert.equal(flow.backupStored({ setItem() { throw new Error('full'); } }, 'b', 'x'), false);
+});

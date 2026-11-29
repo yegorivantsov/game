@@ -10,6 +10,8 @@
   const MAX_STEPS = 4;
   const END_DELAY = 1.4; // seconds the finished battle stays on screen before the result screen
 
+  const BACKUP_KEY = `${SH.save.KEY}.backup`;
+
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
 
@@ -55,18 +57,45 @@
   const pressed = new Set(); // codes pressed since the last simulation step
   let saveWarned = false;
 
+  // A fallback game (see freshStart) lives in memory only. The stored save is backed up under its own
+  // key right before the first real write over it, so a code bug can never silently wipe progress.
+  let backupRaw = null;
+
   function persist() {
+    if (backupRaw !== null) {
+      flow.backupStored(storage, BACKUP_KEY, backupRaw);
+      backupRaw = null;
+    }
     if (!store.write(app.save) && !saveWarned) {
       saveWarned = true;
       toast('Progress cannot be saved in this browser', false, true);
     }
   }
 
-  function freshStart(notice) {
-    app.save = SH.save.defaultSave();
+  function resetView() {
+    app.hubTab = 'map';
     app.sel = { level: 1, weapon: null };
+    app.pages = { weapons: 0, stones: 0, skins: 0 };
+    app.battle = null;
+    app.result = null;
+    app.reveal = null;
+    app.paused = false;
+  }
+
+  // Fallback for a save/code problem: a default save in memory, NOT written to storage. Only the first
+  // player action persists it, after the previous raw save has been copied to the backup key.
+  function freshStart(notice) {
+    if (backupRaw === null) {
+      try {
+        const raw = storage && storage.getItem(SH.save.KEY);
+        if (typeof raw === 'string') backupRaw = raw;
+      } catch (e) {
+        backupRaw = null;
+      }
+    }
+    app.save = SH.save.defaultSave();
+    resetView();
     app.notice = notice;
-    persist();
     go('title');
   }
 
@@ -454,17 +483,18 @@
     }
   }
 
-  // A thrown error must never kill the loop: drop the battle, repair the save, go back to a safe screen.
+  // A thrown error must never kill the loop: reset the view state (so the same broken tab is not drawn
+  // again), repair the save, go back to the hub; repeated errors fall back to a memory-only fresh game.
   function recover() {
-    app.battle = null;
-    app.paused = false;
+    const plan = flow.recoveryPlan(errors);
+    if (plan.resetView) resetView();
     try {
       flow.repairSave(app.save);
     } catch (e) {
       app.save = null;
     }
-    if (!app.save || errors > 1) return freshStart('Something went wrong, so a new game was started.');
-    go('hub');
+    if (!app.save || plan.fresh) return freshStart('Something went wrong, so a new game was started. Your old save is kept.');
+    go(plan.screen);
     toast('Something went wrong; back at the hub', false);
   }
 

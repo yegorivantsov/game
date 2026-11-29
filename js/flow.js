@@ -83,6 +83,26 @@
     }
   }
 
+  // ---------- error recovery ----------
+
+  // What main.js does after the Nth consecutive frame error. The first sends the player to a clean hub
+  // (view state reset so the same broken tab is not drawn again). Repeated errors start a fresh game IN
+  // MEMORY ONLY: `persist: false` means the stored save is never touched by the fallback itself.
+  function recoveryPlan(consecutiveErrors) {
+    return { screen: 'hub', fresh: consecutiveErrors > 1, resetView: true, persist: false };
+  }
+
+  // Copies the raw stored save under a backup key before a fallback game is first written over it.
+  function backupStored(storage, key, raw) {
+    if (!storage || typeof raw !== 'string') return false;
+    try {
+      storage.setItem(key, raw);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   // ---------- levels ----------
 
   const levelDef = (index) => LEVELS.find((l) => l.index === index);
@@ -193,6 +213,8 @@
   SH.flow = {
     repairSave,
     saveProblem,
+    recoveryPlan,
+    backupStored,
     levelDef,
     isLevelUnlocked,
     lastLevel,
