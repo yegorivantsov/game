@@ -1,0 +1,171 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const flow = require('../js/flow.js');
+const save = require('../js/save.js');
+const combat = require('../js/combat.js');
+const economy = require('../js/economy.js');
+
+const fresh = () => save.defaultSave();
+
+test('repairSave leaves a fresh save untouched', () => {
+  const r = flow.repairSave(fresh());
+  assert.equal(r.repaired, false);
+  assert.deepEqual(r.save, fresh());
+});
+
+test('repairSave drops junk items, dangling uids and bad numbers', () => {
+  const s = fresh();
+  s.weapons.push(null, { uid: 'w9', type: 'laser', rarity: 0, level: 0, stones: [] }, 7);
+  s.weapons[0].level = 99;
+  s.weapons[0].stones = ['ghost'];
+  s.stones.push({ uid: 's1', stat: 'luck', rarity: 1 }, { uid: 's2', stat: 'damage', rarity: 42 });
+  s.coins = -5;
+  s.selectedHero = 'nobody';
+  s.equippedWeapon = 'gone';
+  s.equippedSkin = 'gone';
+  s.heroes.bronn = { level: 'x' };
+  s.progress = { highestLevel: 99, deaths: null };
+  const r = flow.repairSave(s);
+  assert.equal(r.repaired, true);
+  assert.equal(s.weapons.length, 3);
+  assert.equal(s.weapons[0].level, 10);
+  assert.deepEqual(s.weapons[0].stones, []);
+  assert.equal(s.stones.length, 0);
+  assert.equal(s.coins, 0);
+  assert.equal(s.selectedHero, 'lirel');
+  assert.equal(s.equippedWeapon, 'w2');
+  assert.equal(s.equippedSkin, null);
+  assert.equal(s.heroes.bronn.level, 0);
+  assert.equal(s.progress.highestLevel, 5);
+  assert.deepEqual(s.progress.deaths, {});
+});
+
+test('repairSave copes with no weapons at all', () => {
+  const s = fresh();
+  s.weapons = [];
+  flow.repairSave(s);
+  assert.equal(s.equippedWeapon, null);
+  const b = flow.battleOptions(s, 1, 1);
+  assert.equal(b.ok, true);
+  assert.doesNotThrow(() => combat.createBattle(b.opts));
+});
+
+test('saveProblem flags unreadable and wrong-version storage, not empty or good storage', () => {
+  const mk = (raw) => ({ getItem: () => raw });
+  assert.equal(flow.saveProblem(null, 'k', 1), null);
+  assert.equal(flow.saveProblem(mk(null), 'k', 1), null);
+  assert.equal(flow.saveProblem(mk('{"version":1}'), 'k', 1), null);
+  assert.equal(flow.saveProblem(mk('{nope'), 'k', 1), 'unreadable');
+  assert.equal(flow.saveProblem(mk('[]'), 'k', 1), 'unreadable');
+  assert.equal(flow.saveProblem(mk('{"version":7}'), 'k', 1), 'unreadable');
+  assert.equal(
+    flow.saveProblem(
+      {
+        getItem: () => {
+          throw new Error('denied');
+        },
+      },
+      'k',
+      1,
+    ),
+    'unreadable',
+  );
+});
+
+test('sanitizeLoadout makes any odd loadout acceptable to createBattle', () => {
+  const odd = [
+    undefined,
+    null,
+    {},
+    { heroId: 'ghost', heroLevel: 'x', weapon: null },
+    { heroId: 'bronn', heroLevel: 1e9, weapon: { type: 'axe', rarity: 99, level: -4, stones: [{ stat: 'x' }, null] } },
+    { heroId: 'merlon', weapon: { type: 'staff', rarity: 0, level: 0, stones: [{ stat: 'damage', rarity: 0 }, { stat: 'crit', rarity: 0 }] }, skinRarity: 'gold' },
+  ];
+  for (const o of odd) {
+    const l = flow.sanitizeLoadout(o);
+    const b = combat.createBattle(Object.assign({ levelIndex: 1 }, l));
+    assert.equal(b.status, 'running');
+    assert.ok(Number.isFinite(b.hero.maxHp) && b.hero.maxHp > 0);
+  }
+  const l = flow.sanitizeLoadout(odd[5]);
+  assert.equal(l.weapon.stones.length, 1, 'a Normal weapon has one socket');
+  assert.equal(l.skinRarity, null);
+});
+
+test('battleOptions: good save, locked level, unknown level, deaths and seed', () => {
+  const s = fresh();
+  const ok = flow.battleOptions(s, 1, 123);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.opts.heroId, 'lirel');
+  assert.equal(ok.opts.weapon.type, 'bow');
+  assert.equal(ok.opts.levelIndex, 1);
+  assert.equal(ok.opts.world, 1);
+  assert.equal(ok.opts.deaths, 0);
+  assert.equal(ok.opts.seed, 123);
+  assert.deepEqual(flow.battleOptions(s, 3, 1), { ok: false, reason: 'locked' });
+  assert.deepEqual(flow.battleOptions(s, 99, 1), { ok: false, reason: 'missing' });
+  economy.recordDeath(s, 1);
+  assert.equal(flow.battleOptions(s, 1, 1).opts.deaths, 1);
+});
+
+test('battleOptions survives a save that makes economy.battleLoadout throw', () => {
+  const s = fresh();
+  s.weapons = [null];
+  const b = flow.battleOptions(s, 1, 5);
+  assert.equal(b.ok, true);
+  assert.doesNotThrow(() => combat.createBattle(b.opts));
+});
+
+test('levels: unlocked by progress, next level stops after the last', () => {
+  const s = fresh();
+  assert.equal(flow.isLevelUnlocked(s, 1), true);
+  assert.equal(flow.isLevelUnlocked(s, 2), false);
+  s.progress.highestLevel = 3;
+  assert.equal(flow.isLevelUnlocked(s, 3), true);
+  assert.equal(flow.nextLevel(1), 2);
+  assert.equal(flow.nextLevel(4), 5);
+  assert.equal(flow.nextLevel(5), null);
+  assert.equal(flow.lastLevel(), 5);
+});
+
+test('equipWeapon only accepts owned weapons', () => {
+  const s = fresh();
+  assert.deepEqual(flow.equipWeapon(s, 'w1'), { ok: true });
+  assert.equal(s.equippedWeapon, 'w1');
+  assert.deepEqual(flow.equipWeapon(s, 'nope'), { ok: false, reason: 'missing' });
+  assert.equal(s.equippedWeapon, 'w1');
+});
+
+test('equipOwnWeapon picks the best weapon of the hero own type, else changes nothing', () => {
+  const s = fresh();
+  s.weapons.push({ uid: 'w9', type: 'sword', rarity: 3, level: 0, stones: [] });
+  s.weapons.push({ uid: 'w8', type: 'sword', rarity: 3, level: 2, stones: [] });
+  s.selectedHero = 'bronn';
+  assert.deepEqual(flow.equipOwnWeapon(s), { ok: true });
+  assert.equal(s.equippedWeapon, 'w8');
+  s.selectedHero = 'merlon';
+  flow.equipOwnWeapon(s);
+  assert.equal(s.equippedWeapon, 'w3');
+  s.weapons = s.weapons.filter((w) => w.type !== 'staff');
+  assert.deepEqual(flow.equipOwnWeapon(s), { ok: false, reason: 'missing' });
+  assert.equal(s.equippedWeapon, 'w3');
+});
+
+test('describeItem names weapons, stones and skins by rarity', () => {
+  assert.deepEqual(flow.describeItem({ kind: 'weapon', type: 'bow', rarity: 2, level: 0, stones: [] }), {
+    title: 'Rare Bow',
+    detail: '2 socket(s)',
+  });
+  const stone = flow.describeItem({ kind: 'stone', stat: 'damage', rarity: 0 });
+  assert.equal(stone.title, 'Normal Damage Stone');
+  assert.equal(stone.detail, '+10% damage');
+  assert.equal(flow.describeItem({ kind: 'skin', rarity: 7 }).title, 'Special Skin');
+});
+
+test('wrapIndex wraps both ways and survives empty lists', () => {
+  assert.equal(flow.wrapIndex(0, -1, 3), 2);
+  assert.equal(flow.wrapIndex(2, 1, 3), 0);
+  assert.equal(flow.wrapIndex(1, 1, 3), 2);
+  assert.equal(flow.wrapIndex(0, 1, 0), 0);
+});

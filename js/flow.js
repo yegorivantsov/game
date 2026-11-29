@@ -1,0 +1,214 @@
+'use strict';
+// Pure game-flow helpers shared by main.js and the screens: save repair, safe battle options,
+// item names, level unlocking. No DOM, no clock, no Math.random: loadable in Node and unit-tested.
+(function (root) {
+  const SH = (root.SH = root.SH || {});
+  const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
+  const rules = typeof require !== 'undefined' ? require('./rules.js') : SH.rules;
+  const economy = typeof require !== 'undefined' ? require('./economy.js') : SH.economy;
+  const { RARITIES, HEROES, WEAPONS, STONE_STATS, LEVELS } = data;
+
+  const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const clampInt = (v, lo, hi, fallback) =>
+    Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : fallback;
+  const validRarity = (r) => isInt(r, 0, RARITIES.length - 1);
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+  function heroDef(id) {
+    return HEROES.find((h) => h.id === id);
+  }
+
+  function weaponDef(type) {
+    return WEAPONS.find((w) => w.type === type);
+  }
+
+  // ---------- save repair ----------
+
+  // save.js already replaces whole top-level fields of the wrong kind; this drops the junk INSIDE
+  // them (a null weapon, a stone with an unknown stat, ...) so no screen has to defend against it.
+  // Mutates and returns the save; `repaired` says whether anything had to change.
+  function repairSave(save) {
+    const before = JSON.stringify(save);
+    const goodWeapon = (w) =>
+      isObj(w) && typeof w.uid === 'string' && weaponDef(w.type) && validRarity(w.rarity);
+    const goodStone = (s) =>
+      isObj(s) && typeof s.uid === 'string' && STONE_STATS.some((x) => x.stat === s.stat) && validRarity(s.rarity);
+    const goodSkin = (k) => isObj(k) && typeof k.uid === 'string' && validRarity(k.rarity);
+
+    save.weapons = save.weapons.filter(goodWeapon);
+    save.stones = save.stones.filter(goodStone);
+    save.skins = save.skins.filter(goodSkin);
+    for (const w of save.weapons) {
+      w.level = clampInt(w.level, 0, rules.MAX_LEVEL, 0);
+      w.stones = Array.isArray(w.stones)
+        ? w.stones.filter((uid) => save.stones.some((s) => s.uid === uid)).slice(0, rules.socketCount(w.rarity))
+        : [];
+    }
+    save.coins = Math.max(0, Math.floor(save.coins));
+    save.unlocked = save.unlocked.filter((id) => heroDef(id));
+    if (!save.unlocked.length) save.unlocked = HEROES.map((h) => h.id);
+    for (const h of HEROES) {
+      const entry = save.heroes[h.id];
+      save.heroes[h.id] = { level: clampInt(isObj(entry) ? entry.level : 0, 0, rules.MAX_LEVEL, 0) };
+    }
+    if (!save.unlocked.includes(save.selectedHero)) save.selectedHero = save.unlocked[0];
+    if (!save.weapons.some((w) => w.uid === save.equippedWeapon)) {
+      const own = heroDef(save.selectedHero).ownWeapon;
+      const pick = save.weapons.find((w) => w.type === own) || save.weapons[0];
+      save.equippedWeapon = pick ? pick.uid : null;
+    }
+    if (save.equippedSkin !== null && !save.skins.some((k) => k.uid === save.equippedSkin)) save.equippedSkin = null;
+    if (!isObj(save.progress)) save.progress = { highestLevel: 1, deaths: {} };
+    save.progress.highestLevel = clampInt(save.progress.highestLevel, 1, LEVELS.length, 1);
+    if (!isObj(save.progress.deaths)) save.progress.deaths = {};
+    return { save, repaired: JSON.stringify(save) !== before };
+  }
+
+  // Why a stored save will be replaced by a fresh one: null when there is nothing wrong.
+  function saveProblem(storage, key, version) {
+    if (!storage) return null;
+    let raw;
+    try {
+      raw = storage.getItem(key);
+    } catch (e) {
+      return 'unreadable';
+    }
+    if (raw === null || raw === undefined) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!isObj(parsed)) return 'unreadable';
+      return parsed.version === version ? null : 'unreadable';
+    } catch (e) {
+      return 'unreadable';
+    }
+  }
+
+  // ---------- levels ----------
+
+  const levelDef = (index) => LEVELS.find((l) => l.index === index);
+  const isLevelUnlocked = (save, index) => !!levelDef(index) && index <= save.progress.highestLevel;
+  const lastLevel = () => LEVELS[LEVELS.length - 1].index;
+  // The level after `index` in the same world, or null after the last one (the demo has one world).
+  function nextLevel(index) {
+    const next = LEVELS.find((l) => l.index === index + 1);
+    return next ? next.index : null;
+  }
+  const deathsOn = (save, index) => (save.progress.deaths && save.progress.deaths[index]) || 0;
+
+  // ---------- battle options ----------
+
+  // economy.battleLoadout on a hand-edited save can name an unknown hero/weapon or carry a bad level;
+  // createBattle would throw on those. Clamp everything to values combat accepts.
+  function sanitizeLoadout(loadout) {
+    const l = isObj(loadout) ? loadout : {};
+    const hero = heroDef(l.heroId) || HEROES[0];
+    const w = isObj(l.weapon) ? l.weapon : {};
+    const type = weaponDef(w.type) ? w.type : hero.ownWeapon;
+    const rarity = validRarity(w.rarity) ? w.rarity : 0;
+    const stones = (Array.isArray(w.stones) ? w.stones : [])
+      .filter((s) => isObj(s) && STONE_STATS.some((x) => x.stat === s.stat) && validRarity(s.rarity))
+      .slice(0, rules.socketCount(rarity))
+      .map((s) => ({ stat: s.stat, rarity: s.rarity }));
+    return {
+      heroId: hero.id,
+      heroLevel: clampInt(l.heroLevel, 0, rules.MAX_LEVEL, 0),
+      weapon: { type, rarity, level: clampInt(w.level, 0, rules.MAX_LEVEL, 0), stones },
+      skinRarity: validRarity(l.skinRarity) ? l.skinRarity : null,
+    };
+  }
+
+  // Options for combat.createBattle, or { ok: false, reason } for a level that does not exist / is locked.
+  function battleOptions(save, levelIndex, seed) {
+    if (!levelDef(levelIndex)) return { ok: false, reason: 'missing' };
+    if (!isLevelUnlocked(save, levelIndex)) return { ok: false, reason: 'locked' };
+    let raw = null;
+    try {
+      raw = economy.battleLoadout(save);
+    } catch (e) {
+      raw = null; // a dangling/odd save: fall back to the hero's default kit below
+    }
+    const opts = sanitizeLoadout(raw || { heroId: save.selectedHero });
+    opts.levelIndex = levelIndex;
+    opts.world = levelDef(levelIndex).world;
+    opts.deaths = deathsOn(save, levelIndex);
+    opts.seed = seed >>> 0;
+    return { ok: true, opts };
+  }
+
+  // ---------- gear ----------
+
+  // Equipping a weapon is not an economy action (it costs nothing and is only a pointer in the save).
+  function equipWeapon(save, uid) {
+    if (!save.weapons.some((w) => w.uid === uid)) return { ok: false, reason: 'missing' };
+    save.equippedWeapon = uid;
+    return { ok: true };
+  }
+
+  // After switching hero, equip the best weapon of that hero's own type (it gets a damage bonus).
+  // No such weapon: the current choice stays.
+  function equipOwnWeapon(save) {
+    const hero = heroDef(save.selectedHero);
+    if (!hero) return { ok: false, reason: 'missing' };
+    const own = save.weapons.filter((w) => w.type === hero.ownWeapon);
+    if (!own.length) return { ok: false, reason: 'missing' };
+    own.sort((a, b) => b.rarity - a.rarity || b.level - a.level);
+    save.equippedWeapon = own[0].uid;
+    return { ok: true };
+  }
+
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const rarityName = (r) => (validRarity(r) ? RARITIES[r].name : RARITIES[0].name);
+
+  function weaponName(w) {
+    const def = weaponDef(w.type);
+    return `${rarityName(w.rarity)} ${def ? def.name : cap(String(w.type))}`;
+  }
+
+  function stoneName(s) {
+    return `${rarityName(s.rarity)} ${cap(s.stat)} Stone`;
+  }
+
+  function stoneBonusText(s) {
+    return `+${Math.round(rules.stoneBonus([s], s.stat) * 100)}% ${s.stat}`;
+  }
+
+  function skinName(k) {
+    return `${rarityName(k.rarity)} Skin`;
+  }
+
+  // Title and detail line of a chest item ({ kind, ...item } as openChest returns it).
+  function describeItem(item) {
+    if (item.kind === 'weapon') {
+      return { title: weaponName(item), detail: `${rules.socketCount(item.rarity)} socket(s)` };
+    }
+    if (item.kind === 'stone') return { title: stoneName(item), detail: stoneBonusText(item) };
+    return { title: skinName(item), detail: 'Aura around your hero' };
+  }
+
+  // Index after moving by delta in a list of n entries, wrapping around.
+  function wrapIndex(i, delta, n) {
+    return n <= 0 ? 0 : (((i + delta) % n) + n) % n;
+  }
+
+  SH.flow = {
+    repairSave,
+    saveProblem,
+    levelDef,
+    isLevelUnlocked,
+    lastLevel,
+    nextLevel,
+    deathsOn,
+    sanitizeLoadout,
+    battleOptions,
+    equipWeapon,
+    equipOwnWeapon,
+    rarityName,
+    weaponName,
+    stoneName,
+    stoneBonusText,
+    skinName,
+    describeItem,
+    wrapIndex,
+  };
+  if (typeof module !== 'undefined') module.exports = SH.flow;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
