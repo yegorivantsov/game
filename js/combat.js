@@ -7,6 +7,7 @@
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const rules = typeof require !== 'undefined' ? require('./rules.js') : SH.rules;
   const bosses = typeof require !== 'undefined' ? require('./bosses.js') : SH.bosses;
+  const specials = typeof require !== 'undefined' ? require('./specials.js') : SH.specials;
   const { HEROES, WEAPONS, ENEMIES, BOSSES, LEVELS } = data;
 
   // Feel/physics constants (hp/damage/speeds/windups live in data.js).
@@ -33,17 +34,6 @@
     KNOCKBACK: 160,
     KNOCKBACK_DECAY: 8, // per second, exponential
     SPECIAL_COOLDOWN: 8,
-    ARROW_RAIN_OFFSET: 300,
-    ARROW_RAIN_RADIUS: 160,
-    ARROW_RAIN_MULT: 1.54,
-    FIREBALL_RADIUS: 120,
-    FIREBALL_MULT: 2,
-    FIREBALL_SPEED: 700,
-    FIREBALL_RANGE: 700,
-    SHIELD_CHARGE_DIST: 260,
-    SHIELD_CHARGE_TIME: 0.3,
-    SHIELD_CHARGE_MULT: 2.59,
-    SHIELD_CHARGE_KNOCKBACK: 520,
     PROJ_RADIUS: 8,
     PROJ_Y: 40, // projectiles fly at hero.y + PROJ_Y
     PROJ_SPEED: { bow: 950, staff: 800 },
@@ -74,7 +64,7 @@
     BLINK_TRIGGER: 160, // an imp this close to the hero blinks away ...
     BLINK_COOLDOWN: 3, // ... at most this often
   };
-  Object.assign(TUNING, bosses.TUNING); // boss constants live in bosses.js, readable here as before
+  Object.assign(TUNING, bosses.TUNING, specials.TUNING); // boss and special constants live in their files, readable here as before
 
   // One mulberry32 step: takes the 32-bit state, returns the value in [0, 1) and the next state.
   function mulberryNext(state) {
@@ -356,27 +346,8 @@
   }
 
   function heroSpecial(b) {
-    const h = b.hero;
-    h.specialCd = TUNING.SPECIAL_COOLDOWN;
-    const kind = b.stats.special;
-    if (kind === 'arrowRain') {
-      const cx = clamp(h.x + h.facing * TUNING.ARROW_RAIN_OFFSET, 0, TUNING.ARENA_W);
-      for (const e of b.enemies) {
-        if (alive(e) && Math.abs(e.x - cx) <= TUNING.ARROW_RAIN_RADIUS) {
-          hitEnemy(b, e, TUNING.ARROW_RAIN_MULT, TUNING.KNOCKBACK, e.x >= cx ? 1 : -1);
-        }
-      }
-      emit(b, 'special', cx, 0);
-    } else if (kind === 'fireball') {
-      fireHeroProjectile(b, 'fireball', TUNING.FIREBALL_MULT, TUNING.FIREBALL_RADIUS, TUNING.FIREBALL_RANGE);
-      emit(b, 'special', h.x, h.y + TUNING.PROJ_Y);
-    } else {
-      // shieldCharge
-      h.chargeUntil = b.time + TUNING.SHIELD_CHARGE_TIME;
-      h.chargeHits = [];
-      h.invulnUntil = Math.max(h.invulnUntil, h.chargeUntil);
-      emit(b, 'special', h.x, h.y);
-    }
+    b.hero.specialCd = TUNING.SPECIAL_COOLDOWN;
+    specials.use(b, api);
   }
 
   function moveHero(b, input, dt) {
@@ -484,7 +455,7 @@
 
   function chooseAttack(b, e, def, dist) {
     const reach = tuned('ENEMY_REACH', e.type);
-    if (e.phase) bosses.choose(b, e, def, dist, bossApi);
+    if (e.phase) bosses.choose(b, e, def, dist, api);
     else if (def.ranged) {
       if (dist <= reach) startAttack(b, e, def.attacks[0], def.windup);
     } else if (dist <= reach * 0.9) startAttack(b, e, 'melee', def.windup);
@@ -493,7 +464,7 @@
   function resolveAttack(b, e) {
     const h = b.hero;
     if (e.phase !== undefined) {
-      bosses.resolve(b, e, bossApi);
+      bosses.resolve(b, e, api);
     } else if (e.attack === 'melee') {
       const reach = tuned('ENEMY_REACH', e.type);
       const front = (h.x - e.x) * e.facing;
@@ -509,8 +480,8 @@
     b.projectiles.push(Object.assign(p, { mult: 1, radius: 0, range: o.range, traveled: 0, damage: o.damage }));
   }
 
-  // What the boss module may use of combat (it never requires this file).
-  const bossApi = { TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, blink, alive, body, clamp };
+  // What the boss and special modules may use of combat (they never require this file).
+  const api = { TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, blink, alive, body, clamp, hitEnemy, fireHeroProjectile };
 
   // An imp whose hero came too close teleports RANGED_KEEP away from him, on the side with more room.
   function blink(b, e) {
@@ -534,7 +505,7 @@
     const dx = h.x - e.x;
     const dist = Math.abs(dx);
 
-    if (e.phase !== undefined && (b.time < e.roarUntil || bosses.update(b, e, dt, bossApi))) {
+    if (e.phase !== undefined && (b.time < e.roarUntil || bosses.update(b, e, dt, api))) {
       // roaring (stands still, never attacks), or the boss archetype took over this tick
     } else if (e.state === 'windup') {
       e.timer -= dt; // no damage while winding up
@@ -587,7 +558,7 @@
         e.attack = null;
         e.y = 0; // a beast roaring mid-pounce comes down
         emit(b, 'phase', e.x, body(e.type).h);
-        bosses.onPhase(b, e, bossApi);
+        bosses.onPhase(b, e, api);
       }
     }
   }
