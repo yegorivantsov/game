@@ -114,6 +114,7 @@
       text(ctx, waves, 80, 482, { size: 22, color: C.dim });
       const reward = rules.levelCoins(lv.index, lv.world);
       text(ctx, `Reward: ${coinsText(reward)} and a chest${lv.boss ? ` (${RARITIES[ECONOMY.BOSS_MIN_RARITY].name} or better)` : ''}`, 80, 518, { size: 22, color: C.good });
+      if (lv.boss) text(ctx, 'Tip: replay earlier levels for coins and chests, then upgrade in the hub.', 80, 596, { size: 20, color: C.good, maxW: 840 });
       if (deaths > 0) text(ctx, `Defeated ${deaths}x here: enemies hit ${mercy}% softer`, 80, 554, { size: 20, color: C.gold });
     };
     return { def: 'play', decor };

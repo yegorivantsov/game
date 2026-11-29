@@ -18,6 +18,7 @@
   const SPECIAL_NAMES = { arrowRain: 'Arrow Rain', fireball: 'Fireball', shieldCharge: 'Shield Charge' };
   const KIND_NAMES = { weapon: 'New weapon', stone: 'New stone', skin: 'New skin' };
   const heroLevel = (s, id) => (s.heroes[id] && s.heroes[id].level) || 0;
+  const BOSS_TIP = 'Tip: replay earlier levels for coins and chests, then upgrade your hero and weapon in the hub.';
   const CHEST_SCALE = 1.35;
   const CHEST_Y = 510; // where the opening chest sits on the result / reveal screens
   const ease = (k) => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
@@ -221,6 +222,7 @@
         text(ctx, soft > 0 ? `Next try: enemies hit ${soft}% softer.` : 'Enemies hit at full strength.', W / 2, 296, { size: 24, align: 'center', color: C.gold });
         text(ctx, 'Your coins and upgrades are kept. Spend them in the hub!', W / 2, 346, { size: 22, align: 'center', color: C.dim });
         text(ctx, `Coins: ${app.save.coins}`, W / 2, 410, { size: 28, align: 'center', color: C.gold });
+        if (lv && lv.boss) text(ctx, BOSS_TIP, W / 2, 470, { size: 22, align: 'center', color: C.good });
       }
     };
     return { items, def, decor };
@@ -275,6 +277,12 @@
     }
     view.decor(ctx, t);
     for (const it of view.items) drawItem(ctx, it, it.id === app.focusId, t);
+    const toastNow = app.toast && t < app.toast.until;
+    if (app.screen === 'hub' || toastNow) {
+      // The scrolling ground passes under the footer text: keep it readable on a dark strip.
+      ctx.fillStyle = 'rgba(10, 6, 20, 0.7)';
+      ctx.fillRect(0, 676, W, H - 676);
+    }
     if (app.screen === 'hub') {
       const now = app.toast && t < app.toast.until ? app.toast : null;
       text(ctx, now ? now.text : 'Arrows: move   Enter: select   Esc: back   M: sound', W / 2, 696, { size: 22, align: 'center', color: now ? (now.good ? C.good : C.bad) : C.dim });
