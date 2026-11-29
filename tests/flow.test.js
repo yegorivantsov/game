@@ -201,3 +201,24 @@ test('backupStored reports failure for missing, non-string and throwing storage'
   assert.equal(flow.backupStored({ getItem: () => null, setItem() { throw new Error('full'); } }, 'b', 'x'), 'failed');
   assert.equal(flow.backupStored({ getItem() { throw new Error('denied'); }, setItem() {} }, 'b', 'x'), 'failed');
 });
+
+test('backupCandidate: a damaged or repaired stored save is queued for backup, a clean one is not', () => {
+  assert.equal(flow.backupCandidate('unreadable', false, '{bad json'), '{bad json');
+  assert.equal(flow.backupCandidate('unreadable', false, '{"version":2,"coins":50}'), '{"version":2,"coins":50}');
+  assert.equal(flow.backupCandidate(null, true, '{"version":1,"coins":-5}'), '{"version":1,"coins":-5}');
+  assert.equal(flow.backupCandidate(null, false, '{"version":1}'), null);
+  assert.equal(flow.backupCandidate('unreadable', false, ''), null, 'nothing worth keeping');
+  assert.equal(flow.backupCandidate('unreadable', false, null), null);
+  assert.equal(flow.backupCandidate('unreadable', false, undefined), null);
+});
+
+test('confirmReady: keyboard confirm is ignored for 0.7 s after entering result/reveal only', () => {
+  assert.equal(flow.CONFIRM_DELAY, 0.7);
+  for (const screen of ['result', 'reveal']) {
+    assert.equal(flow.confirmReady(screen, 10, 10), false);
+    assert.equal(flow.confirmReady(screen, 10, 10.69), false);
+    assert.equal(flow.confirmReady(screen, 10, 10.7), true);
+    assert.equal(flow.confirmReady(screen, 10, 12), true);
+  }
+  for (const screen of ['title', 'hub', 'battle']) assert.equal(flow.confirmReady(screen, 10, 10), true);
+});

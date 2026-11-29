@@ -177,20 +177,34 @@ async function scenarioHeroSelect(browser) {
   await page.context().close();
 }
 
+// A damaged save (unreadable JSON, or a wrong version) is replaced by a default game; after the first
+// player action the original raw string must be under shardHeroes.save.backup.
 async function scenarioBadSave(browser) {
-  const page = await openPage(browser);
-  await page.evaluate((key) => localStorage.setItem(key, '{bad json'), KEY);
-  await page.reload();
-  await page.waitForFunction(() => window.SH && window.SH.app);
-  await sleep(300);
-  const s = await state(page);
-  check(s.screen === 'title', `corrupt save should land on the title screen, got ${s.screen}`);
-  check(s.coins === 0 && s.unlocked === 3, `corrupt save should give a default save (coins ${s.coins}, heroes ${s.unlocked})`);
-  check(Boolean(s.notice), 'corrupt save should show a notice');
-  await checkNotBlank(page, 'the title screen after a corrupt save');
-  await shot(page, '6-corrupt-save');
-  summary.push('corrupt save falls back to a default game');
-  await page.context().close();
+  const BACKUP = `${KEY}.backup`;
+  const cases = [
+    ['{bad json', 'unreadable JSON'],
+    [JSON.stringify({ version: 2, coins: 777, heroes: {} }), 'wrong-version save'],
+  ];
+  for (const [raw, label] of cases) {
+    const page = await openPage(browser);
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, raw]);
+    await page.reload();
+    await page.waitForFunction(() => window.SH && window.SH.app);
+    await sleep(300);
+    const s = await state(page);
+    check(s.screen === 'title', `${label} should land on the title screen, got ${s.screen}`);
+    check(s.coins === 0 && s.unlocked === 3, `${label} should give a default save (coins ${s.coins}, heroes ${s.unlocked})`);
+    check(Boolean(s.notice), `${label} should show a notice`);
+    await checkNotBlank(page, `the title screen after a ${label}`);
+    if (raw === cases[0][0]) await shot(page, '6-corrupt-save');
+    await clickGame(page, 100 + 170, 420); // first player action: pick a hero -> the save is written
+    await page.waitForFunction(() => window.SH.app.screen === 'hub');
+    const stored = await page.evaluate(([k, b]) => ({ save: localStorage.getItem(k), backup: localStorage.getItem(b) }), [KEY, BACKUP]);
+    check(stored.backup === raw, `${label}: ${BACKUP} should hold the original string, got ${JSON.stringify(stored.backup)}`);
+    check(stored.save !== raw && JSON.parse(stored.save).version === 1, `${label}: the stored save should now be a valid fresh one`);
+    summary.push(`${label} falls back to a default game and is backed up`);
+    await page.context().close();
+  }
 }
 
 // D stays physically held through blur and resume (the browser would never deliver the release of a key

@@ -107,6 +107,21 @@
     }
   }
 
+  // The raw stored string to back up when loading: only a damaged (problem) or repaired save, never
+  // a clean one, and never nothing. Returns the string or null.
+  function backupCandidate(problem, repaired, raw) {
+    return (problem || repaired) && typeof raw === 'string' && raw.length > 0 ? raw : null;
+  }
+
+  // Keyboard Enter/Space on the reward screens is ignored for a moment after they appear (or after the
+  // chest animation ends), so a player still mashing Space from the fight cannot skip the reward or
+  // start the next level by accident. Mouse clicks are not delayed.
+  const CONFIRM_DELAY = 0.7;
+  function confirmReady(screen, enteredAt, now) {
+    if (screen !== 'result' && screen !== 'reveal') return true;
+    return now - enteredAt >= CONFIRM_DELAY - 1e-9; // epsilon: 10.7 - 10 is 0.69999...9
+  }
+
   // ---------- levels ----------
 
   const levelDef = (index) => LEVELS.find((l) => l.index === index);
@@ -218,6 +233,9 @@
     repairSave,
     saveProblem,
     recoveryPlan,
+    backupCandidate,
+    confirmReady,
+    CONFIRM_DELAY,
     backupStored,
     levelDef,
     isLevelUnlocked,

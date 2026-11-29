@@ -44,6 +44,7 @@
     paused: false,
     acc: 0, // fixed-step accumulator
     clock: 0, // UI time, always runs
+    enteredAt: 0, // app.clock when the current screen (or its chest animation end) began
     battleClock: 0, // art time, runs only while the simulation does
     cameraX: 0,
     endTimer: 0,
@@ -104,8 +105,16 @@
 
   function loadGame() {
     const problem = flow.saveProblem(storage, SH.save.KEY, SH.save.VERSION);
+    let raw = null;
+    try {
+      raw = storage ? storage.getItem(SH.save.KEY) : null;
+    } catch (e) {
+      raw = null;
+    }
     const r = flow.repairSave(store.load());
     app.save = r.save;
+    // The first persist() replaces a damaged/repaired stored save: keep the original under the backup key.
+    backupRaw = flow.backupCandidate(problem, r.repaired, raw);
     if (problem) app.notice = 'The saved game was unreadable, so a new one was started.';
     else if (r.repaired) app.notice = 'Some damaged save data was repaired.';
     audio.setMuted(app.save.muted);
@@ -140,6 +149,7 @@
 
   function go(screen) {
     app.screen = screen;
+    app.enteredAt = app.clock; // see flow.confirmReady
     app.focusId = null;
     app.paused = false;
     if (app.toast && !app.toast.keep) app.toast = null;
@@ -273,6 +283,7 @@
   function skipReveal(holder) {
     const need = ui.SHAKE_TIME + ui.BURST_TIME + 0.5;
     holder.t0 = Math.min(holder.t0, app.clock - need);
+    app.enteredAt = app.clock; // the buttons just appeared: give Space-mashing a moment to stop
   }
 
   function buyChest() {
@@ -412,7 +423,9 @@
     ev.preventDefault();
     const v = view();
     if (action === 'confirm') {
-      if (!ev.repeat) activate(v.items.find((it) => it.id === app.focusId));
+      if (!ev.repeat && flow.confirmReady(app.screen, app.enteredAt, app.clock)) {
+        activate(v.items.find((it) => it.id === app.focusId));
+      }
     } else if (action === 'back') {
       if (!ev.repeat) back();
     } else {
@@ -472,6 +485,10 @@
       if (app.screen === 'battle' && app.battle) updateBattle(dt);
       if (app.screen === 'result' || app.screen === 'reveal') {
         const holder = app.screen === 'result' ? app.result : app.reveal;
+        if (holder && holder.item && !holder.doneSeen && screens.revealDone(app.clock - holder.t0)) {
+          holder.doneSeen = true;
+          app.enteredAt = app.clock; // the buttons appear now, not when the screen began
+        }
         if (holder && holder.item && !holder.chestSfx && app.clock - holder.t0 >= ui.SHAKE_TIME) {
           holder.chestSfx = true;
           audio.sfx('chest');
