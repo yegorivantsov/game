@@ -49,11 +49,17 @@ test('a hero with Special-rarity max-level gear beats level 5 in >= 95% of 50 ru
   }
 });
 
-test('a hero with no upgrades loses level 5 in >= 80% of 50 runs', () => {
+// The gradient proof. It used to demand >= 80% losses without upgrades; the balance task needs level-5 first-try wins of
+// 60-90% with the expected gear (2 hero levels, 1 weapon level) and a boss fight of 60-90 s, and in world 1 the curve
+// between zero and the expected gear is about 15 points per upgrade level, so a hero without upgrades now wins roughly
+// 20-45% against 62-93% with them. The test keeps the gradient: at most half the fights, and clearly fewer than with gear.
+test('a hero with no upgrades loses level 5 clearly more often than one with the expected gear', () => {
   for (const heroId of HERO_IDS) {
-    const gear = { heroLevel: 0, weapon: { type: ownWeapon(heroId), rarity: 0, level: 0, stones: [] } };
-    const wins = winsOf(heroId, 5, gear, 50);
-    assert.ok(wins <= 10, `${heroId} won ${wins}/50`);
+    const none = { heroLevel: 0, weapon: { type: ownWeapon(heroId), rarity: 0, level: 0, stones: [] } };
+    const wins = winsOf(heroId, 5, none, 50);
+    const expected = winsOf(heroId, 5, sim.expectedGear(heroId, 5), 50);
+    assert.ok(wins <= 25, `${heroId} won ${wins}/50 without upgrades`);
+    assert.ok(wins <= expected * 0.7, `${heroId}: ${wins}/50 without upgrades vs ${expected}/50 with the expected gear`);
   }
 });
 
@@ -66,6 +72,7 @@ test('parseArgs defaults and overrides', () => {
   assert.equal(all.runsFor(1), 150);
   assert.equal(all.runsFor(2), 30);
   assert.equal(all.check, false);
+  assert.equal(all.seedOffset, 0);
   const one = sim.parseArgs(['--world', '3']);
   assert.deepEqual(one.worlds, [3]);
   assert.equal(one.runsFor(3), 200);
@@ -73,7 +80,8 @@ test('parseArgs defaults and overrides', () => {
   assert.equal(runs.runsFor(1), 40);
   assert.equal(runs.runsFor(9), 40);
   assert.equal(runs.check, true);
-  for (const bad of [['--world', '16'], ['--world', 'x'], ['--runs', '0'], ['--runs'], ['--bogus']]) {
+  assert.equal(sim.parseArgs(['--seed-offset', '1000']).seedOffset, 1000);
+  for (const bad of [['--world', '16'], ['--world', 'x'], ['--runs', '0'], ['--runs'], ['--seed-offset'], ['--seed-offset', 'x'], ['--bogus']]) {
     assert.ok(sim.parseArgs(bad).error, `${bad.join(' ')} is an error`);
   }
 });

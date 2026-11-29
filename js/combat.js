@@ -49,19 +49,19 @@
       bat: { hw: 24, h: 78 }, // hovers (art), but its box covers the drawn bat and reaches the ground: swords hit it
     },
     ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160, golem: 170, skeleton: 92, imp: 450, bat: 70, sorcerer: 520, beast: 120 }, // centre-to-centre; the sorcerer's: how far it shoots
-    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8, golem: 1.0, skeleton: 1.3, imp: 2.0, bat: 1.0, sorcerer: 1.0, beast: 1.0 },
+    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8, golem: 1.0, skeleton: 1.3, imp: 2.4, bat: 1.0, sorcerer: 1.0, beast: 1.0 },
     ENEMY_COOLDOWN_JITTER: 0.4,
     ENEMY_SPEED_JITTER: 0.15, // each enemy walks at speed x(1 +- jitter)
     ENEMY_RECOVER: 0.35, // 'attack' state duration after the blow
     SPAWN_DELAY: 0.6, // seconds before a fresh enemy may start its first attack
     SPAWN_MIN_GAP: 300, // enemies never spawn closer than this to the hero
     WAVE_DELAY: 1.0,
-    RANGED_KEEP: 350,
+    RANGED_KEEP: 240,
     RANGED_BAND: 40,
     // a ranged enemy's attack name is its projectile kind
     ENEMY_SHOT: { spore: { speed: 380, range: 650, y: 30 }, ember: { speed: 460, range: 650, y: 34 } },
-    BLINK_TRIGGER: 160, // an imp this close to the hero blinks away ...
-    BLINK_COOLDOWN: 3, // ... at most this often
+    BLINK_TRIGGER: 120, // an imp this close to the hero blinks away ...
+    BLINK_COOLDOWN: 10, // ... at most this often
   };
   Object.assign(TUNING, bosses.TUNING, specials.TUNING); // boss and special constants live in their files, readable here as before
 

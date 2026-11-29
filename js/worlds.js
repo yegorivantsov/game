@@ -400,10 +400,10 @@
   const hue = (color, k = 0.3) => ({ color, k });
   const BOSSES = [
     bossRow('troll', 'Ancient Troll', 'troll', null),
-    bossRow('marshSnapper', 'Marsh Snapper', 'beast', hue('#3a8a4a')),
+    bossRow('marshSnapper', 'Marsh Snapper', 'beast', hue('#3a8a4a'), { hpMult: 0.9 }),
     bossRow('magmaGolem', 'Magma Golem', 'golem', hue('#ff6a1a')),
     bossRow('frostWitch', 'Frost Witch', 'sorcerer', hue('#7ac8ff')),
-    bossRow('duneLion', 'Dune Lion', 'beast', hue('#e8a030'), { speedMult: 1.15 }),
+    bossRow('duneLion', 'Dune Lion', 'beast', hue('#e8a030'), { speedMult: 1.15, hpMult: 1.08 }),
     bossRow('crystalGolem', 'Crystal Golem', 'golem', hue('#3ae0f0'), { summon: { enemy: 'bat', count: 2 } }),
     bossRow('stormCaller', 'Storm Caller', 'sorcerer', hue('#6a7ac8'), { cooldownMult: 0.9 }),
     bossRow('graveTroll', 'Grave Troll', 'troll', hue('#8a7ab8'), { summon: { enemy: 'skeleton', count: 2 } }),
@@ -420,24 +420,24 @@
   const slot = (name, count) => ({ slot: name, count });
   const WAVE_TEMPLATE = [
     [
-      [slot('melee', 4)],
-      [slot('melee', 5), slot('fast', 1)],
-      [slot('melee', 5), slot('fast', 1), slot('ranged', 1)],
+      [slot('melee', 5)],
+      [slot('melee', 5), slot('fast', 2), slot('ranged', 2)],
+      [slot('melee', 4), slot('fast', 2), slot('ranged', 6)],
     ],
     [
       [slot('melee', 2)],
-      [slot('melee', 3), slot('fast', 2), slot('ranged', 1)],
+      [slot('melee', 4), slot('fast', 2), slot('ranged', 2)],
       [slot('melee', 3), slot('fast', 2), slot('ranged', 2)],
     ],
     [
-      [slot('melee', 1)],
-      [slot('melee', 2), slot('fast', 2), slot('ranged', 3)],
-      [slot('melee', 2), slot('fast', 2), slot('ranged', 4)],
+      [slot('melee', 3)],
+      [slot('melee', 3), slot('fast', 2)],
+      [slot('melee', 2), slot('fast', 1), slot('ranged', 2)],
     ],
     [
       [slot('melee', 2)],
       [slot('melee', 2), slot('fast', 2), slot('ranged', 1)],
-      [slot('melee', 2), slot('fast', 2), slot('ranged', 1)],
+      [slot('melee', 1), slot('fast', 2), slot('ranged', 1)],
     ],
   ];
 

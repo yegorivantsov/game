@@ -10,19 +10,19 @@
   // Special constants; SPECIAL_COOLDOWN and the generic hit knockback stay in combat.
   const TUNING = {
     ARROW_RAIN_OFFSET: 300,
-    ARROW_RAIN_RADIUS: 160,
-    ARROW_RAIN_MULT: 1.54,
-    FIREBALL_RADIUS: 120,
-    FIREBALL_MULT: 2,
+    ARROW_RAIN_RADIUS: 200,
+    ARROW_RAIN_MULT: 2,
+    FIREBALL_RADIUS: 150,
+    FIREBALL_MULT: 3.3,
     FIREBALL_SPEED: 700,
     FIREBALL_RANGE: 700,
     SHIELD_CHARGE_DIST: 260,
     SHIELD_CHARGE_TIME: 0.3,
     SHIELD_CHARGE_MULT: 2.59,
     SHIELD_CHARGE_KNOCKBACK: 520,
-    // Rix, Alda and Grokh (provisional numbers, tuned in the balance tasks)
+    // Rix, Alda and Grokh (worlds 1-5 tuned)
     SHADOW_STEP_RANGE: 450, // the nearest living enemy within this (centre to centre) is struck
-    SHADOW_STEP_MULT: 3,
+    SHADOW_STEP_MULT: 3.5,
     SHADOW_STEP_INVULN: 0.3,
     SHADOW_STEP_DASH: 200, // no enemy in range: a dash this far forward
     SHADOW_STEP_GAP: 4, // landing spot: just clear of the enemy's body
@@ -30,7 +30,7 @@
     WHIRLWIND_MULT: 1.9,
     WHIRLWIND_KNOCKBACK: 300,
     QUAKE_RADIUS: 300,
-    QUAKE_MULT: 1.4,
+    QUAKE_MULT: 1.15,
     QUAKE_KNOCKBACK: 420,
     QUAKE_MAX_Y: 12, // only enemies on the ground are hit (a pouncing beast in the air is not)
   };

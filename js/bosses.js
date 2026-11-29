@@ -24,24 +24,24 @@
     CHARGE_TIME: 0.7,
     CHARGE_MULT: 2.81,
     CHARGE_HIT_H: 84, // the charging troll's hitbox height: a full jump clears it
-    // golem (provisional, tuned in the balance tasks): from phase 2 a far golem sends a low wave each way; a jump clears it
+    // golem: from phase 2 a far golem sends a low wave each way; a jump clears it
     SHOCKWAVE_SPEED: 380,
     SHOCKWAVE_RANGE: 900,
     SHOCKWAVE_Y: 22, // the wave's height: a hero higher than this + the projectile radius jumps it
     SHOCKWAVE_MULT: 0.9,
-    // sorcerer (provisional): a volley of VOLLEY_COUNT bolts VOLLEY_GAP s apart, each flying at knee height so one jump
+    // sorcerer: a volley of VOLLEY_COUNT bolts VOLLEY_GAP s apart, each flying at knee height so one jump
     // clears them all; from phase 2 a meteor on the spot the hero stood on when the windup began
     VOLLEY_COUNT: 3,
     VOLLEY_GAP: 0.2,
     VOLLEY_SPEED: 420,
     VOLLEY_RANGE: 800,
     VOLLEY_Y: 30, // a hero higher than this + the projectile radius jumps the bolt
-    VOLLEY_MULT: 0.8,
+    VOLLEY_MULT: 0.4,
     METEOR_CHANCE: 0.4, // in phase 2+, of the sorcerer's attacks
     METEOR_RADIUS: 120, // hits any hero within this of the target spot, however high he is
     METEOR_MULT: 1.6,
     METEOR_WINDUP_MULT: 1.4, // slow enough to walk out of the circle
-    // beast (provisional): a leap onto the hero's spot (fixed when the windup starts), troll-style charges from phase 2
+    // beast: a leap onto the hero's spot (fixed when the windup starts), troll-style charges from phase 2
     POUNCE_MIN: 250,
     POUNCE_MAX: 650,
     POUNCE_TIME: 0.4, // the leap

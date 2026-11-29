@@ -1,10 +1,11 @@
 'use strict';
 // Headless balance simulator (Node only).
-// node tools/sim.js [--world N] [--runs R] [--check]
+// node tools/sim.js [--world N] [--runs R] [--seed-offset K] [--check]
 //   per world: first-try win rates (hero x stage) with the expected gear, average won-fight durations,
 //   boss averages and hits-to-kill for normal enemies. --check also runs the grind check (tools/grind.js)
 //   and exits 1 when a value is outside its band. No --world: worlds 1-15 (150 runs for world 1, 30 for
 //   the others, which keeps the whole run near two minutes); --world N: 200 runs; --runs R overrides all.
+//   --seed-offset K shifts every fight seed by K (runs use seeds K+1..K+R; default 0) to test on held-out seeds.
 const data = require('../js/data.js');
 const rules = require('../js/rules.js');
 const economy = require('../js/economy.js');
@@ -20,7 +21,7 @@ const HITS_BAND = [3, 5];
 
 const HERO_IDS = data.HEROES.map((h) => h.id);
 const WORLDS = [...new Set(data.LEVELS.map((l) => l.world))];
-const USAGE = 'usage: node tools/sim.js [--world 1-15] [--runs N] [--check]';
+const USAGE = 'usage: node tools/sim.js [--world 1-15] [--runs N] [--seed-offset K] [--check]';
 const DEFAULT_RUNS = { first: 150, others: 30, single: 200 };
 
 // Spends all coins on hero and equipped-weapon upgrades, alternating (hero first). When the next one
@@ -102,19 +103,21 @@ function hitsToKill(heroId, levelIndex, gear, enemyId) {
 
 const pct = (x) => `${Math.round(x * 100)}%`.padStart(5);
 
-// -> {worlds, runsFor(world), check} or {error}
+// -> {worlds, runsFor(world), seedOffset, check} or {error}
 function parseArgs(argv) {
   let world = null;
   let runs = null;
+  let seedOffset = 0;
   let check = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--check') check = true;
-    else if (a === '--world' || a === '--runs') {
+    else if (a === '--world' || a === '--runs' || a === '--seed-offset') {
       const v = argv[++i];
       if (v === undefined || !/^\d+$/.test(v)) return { error: `${a} needs a whole number` };
       if (a === '--world') world = Number(v);
-      else runs = Number(v);
+      else if (a === '--runs') runs = Number(v);
+      else seedOffset = Number(v);
     } else return { error: `unknown argument ${a}` };
   }
   if (world !== null && !WORLDS.includes(world)) return { error: `--world must be 1-${WORLDS.length}` };
@@ -124,7 +127,7 @@ function parseArgs(argv) {
     if (world !== null) return DEFAULT_RUNS.single;
     return w === 1 ? DEFAULT_RUNS.first : DEFAULT_RUNS.others;
   };
-  return { worlds: world === null ? WORLDS.slice() : [world], runsFor, check };
+  return { worlds: world === null ? WORLDS.slice() : [world], runsFor, seedOffset, check };
 }
 
 function median(xs) {
@@ -133,7 +136,7 @@ function median(xs) {
 }
 
 // Prints one world's tables and returns {medianWin, bossTimes, problems}.
-function reportWorld(world, runs) {
+function reportWorld(world, runs, seedOffset = 0) {
   const levels = data.LEVELS.filter((l) => l.world === world);
   const problems = [];
   const rates = [];
@@ -146,7 +149,7 @@ function reportWorld(world, runs) {
       const gear = expectedGear(heroId, lv.index);
       let wins = 0;
       let wonTime = 0;
-      for (let seed = 1; seed <= runs; seed++) {
+      for (let seed = seedOffset + 1; seed <= seedOffset + runs; seed++) {
         const r = simulate(heroId, lv.index, gear, seed);
         if (r.result === 'won') {
           wins++;
@@ -198,7 +201,7 @@ function main(argv) {
   const problems = [];
   const summary = [];
   for (const world of args.worlds) {
-    const r = reportWorld(world, args.runsFor(world));
+    const r = reportWorld(world, args.runsFor(world), args.seedOffset);
     problems.push(...r.problems);
     const boss = r.bossTimes.map((t) => t.toFixed(0)).join('/');
     summary.push(
@@ -211,7 +214,7 @@ function main(argv) {
       `\nGrind check: kid bot, boss at the mercy floor, replays of levels 1-4 until ${grind.GRIND_TARGET * 100}% wins`,
     );
     console.log('replays (boss win rate) per hero: ' + HERO_IDS.join(' / '));
-    const g = grind.grindTable(args.worlds, HERO_IDS);
+    const g = grind.grindTable(args.worlds, HERO_IDS, args.seedOffset);
     for (const world of args.worlds) {
       const rows = g.rows.filter((r) => r.world === world);
       console.log(

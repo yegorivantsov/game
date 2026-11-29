@@ -224,8 +224,9 @@ test('every hero special has a name in specials.NAMES, and every name belongs to
 
 test('every weapon type has an attack cooldown and the new types are melee', () => {
   const w = (t) => data.WEAPONS.find((x) => x.type === t);
-  for (const t of ['sword', 'bow', 'staff']) assert.equal(w(t).cooldown, 0.28);
-  assert.deepEqual([w('dagger').cooldown, w('spear').cooldown, w('axe').cooldown], [0.2, 0.32, 0.42]);
+  // tuned in the balance tasks (the sim runs at 30 fps, so each value counts in whole frames)
+  assert.deepEqual([w('sword').cooldown, w('bow').cooldown, w('staff').cooldown], [0.25, 0.26, 0.28]);
+  assert.deepEqual([w('dagger').cooldown, w('spear').cooldown, w('axe').cooldown], [0.21, 0.29, 0.33]);
   assert.deepEqual([w('dagger').reach, w('spear').reach, w('axe').reach], [50, 105, 65]);
   for (const t of ['dagger', 'spear', 'axe']) assert.equal(w(t).ranged, false);
   assert.equal(w('dagger').name, 'Daggers');

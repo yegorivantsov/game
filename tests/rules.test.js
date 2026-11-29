@@ -176,20 +176,21 @@ test('data tables shape', () => {
   }
 });
 
-// World 1 must stay exactly as it was tuned before the worlds table existed (a literal copy of the old data).
+// World 1's waves as tuned by the balance task (WAVE_TEMPLATE filled with world 1's roster): a literal copy that guards
+// against a template or roster edit that changes them unnoticed.
 const g = (enemy, count) => ({ enemy, count });
-const OLD_WORLD_1_WAVES = [
-  [[g('goblin', 4)], [g('goblin', 5), g('wolf', 1)], [g('goblin', 5), g('wolf', 1), g('mushroom', 1)]],
-  [[g('goblin', 2)], [g('goblin', 3), g('wolf', 2), g('mushroom', 1)], [g('goblin', 3), g('wolf', 2), g('mushroom', 2)]],
-  [[g('goblin', 1)], [g('goblin', 2), g('wolf', 2), g('mushroom', 3)], [g('goblin', 2), g('wolf', 2), g('mushroom', 4)]],
-  [[g('goblin', 2)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)]],
+const WORLD_1_WAVES = [
+  [[g('goblin', 5)], [g('goblin', 5), g('wolf', 2), g('mushroom', 2)], [g('goblin', 4), g('wolf', 2), g('mushroom', 6)]],
+  [[g('goblin', 2)], [g('goblin', 4), g('wolf', 2), g('mushroom', 2)], [g('goblin', 3), g('wolf', 2), g('mushroom', 2)]],
+  [[g('goblin', 3)], [g('goblin', 3), g('wolf', 2)], [g('goblin', 2), g('wolf', 1), g('mushroom', 2)]],
+  [[g('goblin', 2)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)], [g('goblin', 1), g('wolf', 2), g('mushroom', 1)]],
   [],
 ];
 
-test('world 1 levels are exactly the old levels; world 6 stage 3 swaps one melee for its extra', () => {
+test('world 1 levels are the tuned waves; world 6 stage 3 swaps one melee for its extra', () => {
   assert.deepEqual(
     data.LEVELS.slice(0, 5).map((l) => l.waves),
-    OLD_WORLD_1_WAVES
+    WORLD_1_WAVES
   );
   assert.equal(data.LEVELS[4].boss, 'troll');
   const w1 = data.LEVELS[rules.levelIndexOf(1, 3) - 1].waves[2];

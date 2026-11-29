@@ -20,9 +20,9 @@ function replayCoins(world) {
   return sum;
 }
 
-function bossWinRate(heroId, bossIndex, gear, runs) {
+function bossWinRate(heroId, bossIndex, gear, runs, seedOffset = 0) {
   let wins = 0;
-  for (let seed = 1; seed <= runs; seed++) {
+  for (let seed = seedOffset + 1; seed <= seedOffset + runs; seed++) {
     const r = sim.simulate(heroId, bossIndex, gear, seed, { profile: PROFILES.kid, deaths: KID_DEATHS });
     if (r.result === 'won') wins++;
   }
@@ -33,28 +33,29 @@ function bossWinRate(heroId, bossIndex, gear, runs) {
 // stops at maxReplays even when the target is still not reached. opts.save replaces the expected save.
 function grindReplays(heroId, world, opts = {}) {
   const runs = opts.runs || 12;
+  const seedOffset = opts.seedOffset || 0;
   const maxReplays = opts.maxReplays === undefined ? 6 : opts.maxReplays;
   const bossIndex = rules.levelIndexOf(world, rules.STAGES_PER_WORLD);
   const s = opts.save ? JSON.parse(JSON.stringify(opts.save)) : sim.expectedSave(heroId, bossIndex);
   economy.selectHero(s, heroId);
   let replays = 0;
-  let winRate = bossWinRate(heroId, bossIndex, sim.gearOf(s), runs);
+  let winRate = bossWinRate(heroId, bossIndex, sim.gearOf(s), runs, seedOffset);
   while (winRate < GRIND_TARGET && replays < maxReplays) {
     replays++;
     s.coins += replayCoins(world);
     sim.spendAll(s, heroId);
-    winRate = bossWinRate(heroId, bossIndex, sim.gearOf(s), runs);
+    winRate = bossWinRate(heroId, bossIndex, sim.gearOf(s), runs, seedOffset);
   }
   return { replays, winRate };
 }
 
 // -> {rows: [{world, heroId, replays, winRate}], problems} over every world and hero given.
-function grindTable(worlds, heroIds) {
+function grindTable(worlds, heroIds, seedOffset = 0) {
   const rows = [];
   const problems = [];
   for (const world of worlds) {
     for (const heroId of heroIds) {
-      const r = grindReplays(heroId, world);
+      const r = grindReplays(heroId, world, { seedOffset });
       rows.push({ world, heroId, replays: r.replays, winRate: r.winRate });
       if (r.winRate < GRIND_TARGET || r.replays > MAX_GRIND_REPLAYS) {
         const got = `${Math.round(r.winRate * 100)}% after ${r.replays} replays`;

@@ -388,15 +388,15 @@ test('mushroom keeps its distance and fires projectiles; jumping dodges them', (
   const m = solo(b, 'mushroom', b.hero.x + 100, false);
   const ev = run(b, 8);
   const gap = Math.abs(m.x - b.hero.x);
-  assert.ok(gap >= 300 && gap <= 400, `mushroom backs off to ${gap} px`);
+  assert.ok(gap >= TUNING.RANGED_KEEP - TUNING.RANGED_BAND - 20 && gap <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `mushroom backs off to ${gap} px`);
   assert.ok(count(ev, 'telegraph') >= 3);
   assert.ok(count(ev, 'hurt') >= 1, 'its spores hit a hero standing still');
   const far = battle('bronn', { levelIndex: 3 });
   far.hero.hp = far.hero.maxHp = 1e6;
   const m2 = solo(far, 'mushroom', 1500, false);
-  run(far, 20); // mushrooms are slow (50 px/s)
+  run(far, 30); // mushrooms are slow (55 px/s)
   const gap2 = Math.abs(m2.x - far.hero.x);
-  assert.ok(gap2 >= 300 && gap2 <= 400, `mushroom approaches to ${gap2} px`);
+  assert.ok(gap2 >= TUNING.RANGED_KEEP - TUNING.RANGED_BAND - 20 && gap2 <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `mushroom approaches to ${gap2} px`);
 
   // a spore flies at knee height: a hero at the top of a jump is not hit by it
   const j = battle('lirel', { levelIndex: 3 });
@@ -418,7 +418,7 @@ test('imp fires embers that jumping avoids', () => {
   imp.blinkUntil = 1e9; // no blinking in this part: it backs off on foot like the mushroom
   const ev = run(b, 8);
   const gap = Math.abs(imp.x - b.hero.x);
-  assert.ok(gap >= 300 && gap <= 400, `imp backs off to ${gap} px`);
+  assert.ok(gap >= TUNING.RANGED_KEEP - TUNING.RANGED_BAND - 20 && gap <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `imp backs off to ${gap} px`);
   assert.ok(count(ev, 'telegraph') >= 3);
   assert.ok(count(ev, 'hurt') >= 1, 'its embers hit a hero standing still');
   assert.ok(b.projectiles.every((p) => p.kind === 'ember'), 'the imp throws embers, not spores');
@@ -426,9 +426,9 @@ test('imp fires embers that jumping avoids', () => {
   const far = battle('bronn', { levelIndex: 11 });
   far.hero.hp = far.hero.maxHp = 1e6;
   const imp2 = solo(far, 'imp', 1500, false);
-  run(far, 20);
+  run(far, 30); // imps walk at 60 px/s
   const gap2 = Math.abs(imp2.x - far.hero.x);
-  assert.ok(gap2 >= 300 && gap2 <= 400, `imp approaches to ${gap2} px`);
+  assert.ok(gap2 >= TUNING.RANGED_KEEP - TUNING.RANGED_BAND - 20 && gap2 <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `imp approaches to ${gap2} px`);
 
   // an ember flies at knee height: a hero at the top of a jump is not hit by it
   const j = battle('lirel', { levelIndex: 11 });
@@ -447,8 +447,8 @@ test('imp fires embers that jumping avoids', () => {
 });
 
 test('imp blinks away when the hero comes within BLINK_TRIGGER, at most once per BLINK_COOLDOWN, inside the arena', () => {
-  assert.equal(TUNING.BLINK_TRIGGER, 160);
-  assert.equal(TUNING.BLINK_COOLDOWN, 3);
+  assert.equal(TUNING.BLINK_TRIGGER, 120);
+  assert.equal(TUNING.BLINK_COOLDOWN, 10);
   const hw = TUNING.ENEMY_BODY.imp.hw;
   const W = TUNING.ARENA_W;
 
@@ -457,7 +457,7 @@ test('imp blinks away when the hero comes within BLINK_TRIGGER, at most once per
   b.hero.hp = b.hero.maxHp = 1e9;
   const imp = solo(b, 'imp', b.hero.x + 120, false);
   const blinks = [];
-  for (let i = 0; i < 30 * 12; i++) {
+  for (let i = 0; i < 30 * 30; i++) {
     const before = imp.x;
     combat.stepBattle(b, inp({ right: imp.x > b.hero.x, left: imp.x < b.hero.x }), FRAME); // chases it
     for (const ev of b.events) {
@@ -669,7 +669,7 @@ test('daggers attack more often than the axe in 2 s of held attack (counted hit 
   const spear = hits('alda');
   const axe = hits('grokh');
   assert.ok(dagger > spear && spear > axe, `dagger ${dagger}, spear ${spear}, axe ${axe}`);
-  assert.ok(dagger >= 9 && dagger <= 11 && axe >= 4 && axe <= 5, `cooldown 0.2 / 0.42: ${dagger}, ${axe}`);
+  assert.ok(dagger >= 8 && dagger <= 10 && axe >= 5 && axe <= 7, `cooldown 0.21 / 0.33: ${dagger}, ${axe}`);
 });
 
 test('the spear reaches 105 px and the dagger only 50: a dummy at 130 is hit by one and not the other', () => {
@@ -774,7 +774,7 @@ test('level 10 spawns its boss row archetype with phase 1 and the row id as boss
   assert.equal(e.type, row.archetype);
   assert.equal(e.phase, 1);
   assert.equal(e.bossId, 'marshSnapper');
-  assert.equal(e.maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === row.archetype), 5, 2).hp);
+  assert.equal(e.maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === row.archetype), 5, 2).hp * row.hpMult);
   e.hp = 0;
   run(b, 1);
   assert.equal(b.status, 'won');
@@ -1356,7 +1356,7 @@ test('sorcerer keeps its distance and fires a 3-bolt volley that jumping avoids'
   const far = bossFight(20);
   far[1].x = 1500;
   far[1].cd = 99;
-  run(far[0], 12);
+  run(far[0], 40); // the sorcerer walks at 40 px/s
   assert.ok(Math.abs(far[1].x - far[0].hero.x) <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `gap ${far[1].x - far[0].hero.x}`);
 
   // one windup, then three bolts VOLLEY_GAP apart, flying toward the hero
