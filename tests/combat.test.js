@@ -921,3 +921,259 @@ test('same seed + same input sequence -> deep-equal state (determinism)', () => 
     Math.random = realRandom;
   }
 });
+
+// ---------- boss module: golem, twists, summons ----------
+
+const bosses = require('../js/bosses.js');
+
+// A hand-placed boss `type`/`bossId` (default: the first boss of level `levelIndex`) that the hero may be hurt by
+// without dying; returns [battle, boss].
+function bossFight(levelIndex, opts = {}) {
+  const b = battle(opts.heroId || 'bronn', { levelIndex, seed: opts.seed || 3 });
+  b.hero.hp = b.hero.maxHp = 1e9;
+  return [b, b.enemies[0]];
+}
+
+test('bosses.windupFor(def, attack) is >= 0.4 s for every boss archetype and each of its attacks', () => {
+  const defs = data.ENEMIES.filter((d) => d.role === 'boss');
+  assert.ok(defs.some((d) => d.id === 'troll') && defs.some((d) => d.id === 'golem'));
+  for (const def of defs) {
+    assert.ok(bosses.ARCHETYPES[def.id], `${def.id} has an archetype`);
+    assert.deepEqual([...bosses.ARCHETYPES[def.id].attacks], def.attacks, `${def.id} attacks match the data row`);
+    for (const attack of def.attacks) {
+      assert.ok(bosses.windupFor(def, attack) >= 0.4, `${def.id}/${attack} ${bosses.windupFor(def, attack)}`);
+    }
+  }
+  const troll = data.ENEMIES.find((d) => d.id === 'troll');
+  assert.equal(bosses.windupFor(troll, 'slam'), troll.windup * bosses.TUNING.SLAM_WINDUP_MULT);
+  assert.equal(bosses.windupFor(troll, 'charge'), troll.windup);
+});
+
+test('combat.TUNING carries the boss constants (merged from bosses.TUNING)', () => {
+  for (const k of Object.keys(bosses.TUNING)) assert.equal(TUNING[k], bosses.TUNING[k], k);
+  for (const k of ['SLAM_RADIUS', 'CHARGE_SPEED', 'BOSS_PHASES', 'SHOCKWAVE_SPEED', 'SHOCKWAVE_RANGE']) {
+    assert.ok(k in TUNING, k);
+  }
+});
+
+test('startAttack stores the windup length in e.windupTotal', () => {
+  const [b, boss] = bossFight(5);
+  boss.x = b.hero.x + 150;
+  boss.cd = 0;
+  boss.phase = 2;
+  const attacks = {};
+  for (let i = 0; i < 400; i++) {
+    combat.stepBattle(b, inp({}), FRAME);
+    if (boss.state === 'windup') attacks[boss.attack] = boss.windupTotal;
+  }
+  assert.equal(attacks.slam, 0.8 * TUNING.SLAM_WINDUP_MULT);
+  assert.equal(attacks.melee, 0.8);
+});
+
+test('golem slams from phase 1 and sends shockwaves both ways from phase 2; a jump clears a shockwave, standing still does not', () => {
+  // phase 1: slams (and melee) when close, never a shockwave, even from far away
+  const [a, golem] = bossFight(15);
+  assert.equal(golem.type, 'golem');
+  assert.equal(golem.bossId, 'magmaGolem');
+  golem.x = a.hero.x + 150;
+  const seen = new Set();
+  for (let i = 0; i < 900; i++) {
+    combat.stepBattle(a, inp({}), FRAME);
+    if (golem.state === 'windup') seen.add(golem.attack);
+    if (i % 60 === 0) golem.cd = Math.min(golem.cd, 0.2);
+  }
+  assert.ok(seen.has('slam'), `phase 1 attacks: ${[...seen]}`);
+  assert.ok(!seen.has('shockwave'), 'no shockwave in phase 1');
+  const far = bossFight(15);
+  far[1].x = far[0].hero.x + 700;
+  far[1].cd = 0;
+  const farAttacks = new Set();
+  for (let i = 0; i < 90; i++) {
+    combat.stepBattle(far[0], inp({}), FRAME);
+    if (far[1].state === 'windup') farAttacks.add(far[1].attack);
+  }
+  assert.ok(!farAttacks.has('shockwave'), 'a far phase 1 golem walks closer instead');
+
+  // phase 2, hero far away: the telegraph, then two ground projectiles, one each way
+  function fire() {
+    const [b, g] = bossFight(15);
+    g.hp = g.maxHp * 0.5;
+    g.x = b.hero.x + 600;
+    run(b, FRAME);
+    assert.equal(g.phase, 2);
+    g.roarUntil = -1;
+    g.cd = 0;
+    let telegraph = false;
+    for (let i = 0; i < 60 && b.projectiles.length === 0; i++) {
+      if (types(run(b, FRAME)).includes('telegraph')) telegraph = true;
+    }
+    assert.ok(telegraph, 'telegraphed first');
+    assert.equal(g.attack, 'shockwave');
+    assert.equal(g.windupTotal, bosses.windupFor(data.ENEMIES.find((d) => d.id === 'golem'), 'shockwave'));
+    g.dummy = true; // one blow only
+    return [b, g];
+  }
+  const [b, g] = fire();
+  const waves = b.projectiles.filter((p) => p.kind === 'shockwave');
+  assert.equal(waves.length, 2);
+  assert.deepEqual(waves.map((p) => Math.sign(p.vx)).sort(), [-1, 1]);
+  for (const p of waves) {
+    assert.equal(p.owner, 'enemy');
+    assert.equal(p.y, TUNING.SHOCKWAVE_Y);
+    assert.equal(Math.abs(p.vx), TUNING.SHOCKWAVE_SPEED);
+    assert.equal(p.range, TUNING.SHOCKWAVE_RANGE);
+    assert.ok(close(p.damage, g.damage * TUNING.SHOCKWAVE_MULT));
+  }
+  assert.ok(Math.abs(waves[0].x - g.x) <= 80 && Math.abs(waves[1].x - g.x) <= 80, 'both leave the golem');
+
+  const standing = fire()[0];
+  assert.equal(count(run(standing, 3), 'hurt'), 1, 'standing still is hit');
+  assert.equal(standing.projectiles.length, 0);
+
+  const jumper = fire()[0];
+  let hurts = 0;
+  for (let i = 0; i < 90; i++) {
+    const near = jumper.projectiles.some((p) => p.kind === 'shockwave' && Math.sign(jumper.hero.x - p.x) === Math.sign(p.vx) && Math.abs(jumper.hero.x - p.x) < 220);
+    combat.stepBattle(jumper, inp({ jump: near && jumper.hero.onGround }), FRAME);
+    hurts += count(jumper.events, 'hurt');
+  }
+  assert.equal(hurts, 0, 'a jump clears the shockwave');
+  assert.equal(jumper.projectiles.length, 0);
+});
+
+// A boss row that exists only for one test: pushed into BOSSES and removed again.
+function withRow(row, fn) {
+  const full = Object.assign({ id: 'testRow', name: 'Test', archetype: 'troll', tint: null, speedMult: 1, cooldownMult: 1, hpMult: 1, summon: null }, row);
+  data.BOSSES.push(full);
+  try {
+    return fn(full.id);
+  } finally {
+    data.BOSSES.splice(data.BOSSES.indexOf(full), 1);
+  }
+}
+
+// A battle of level 5 with the boss replaced by one of row `id`, same seed every time.
+function twistFight(id) {
+  const b = battle('bronn', { levelIndex: 5, seed: 11 });
+  b.hero.hp = b.hero.maxHp = 1e9;
+  b.enemies = [];
+  const e = combat.spawnEnemy(b, 'troll', 1500, id);
+  return [b, e];
+}
+
+test('twists scale speed, cooldown and hp', () => {
+  // speed: walks 1.2x as far in 1 s
+  const walked = (id) => {
+    const [b, e] = twistFight(id);
+    e.cd = 99;
+    const x0 = e.x;
+    run(b, 1);
+    return x0 - e.x;
+  };
+  const base = withRow({ speedMult: 1 }, walked);
+  const fast = withRow({ speedMult: 1.2 }, walked);
+  assert.ok(base > 200, `base walk ${base}`);
+  assert.ok(close(fast, base * 1.2, 1e-6), `${fast} vs ${base * 1.2}`);
+  // cooldown: the cd after a blow is x0.85
+  const cdAfterBlow = (id) => {
+    const [b, e] = twistFight(id);
+    e.state = 'attack';
+    e.attack = 'melee';
+    e.timer = 0.001;
+    combat.stepBattle(b, inp({}), TUNING.SUBSTEP); // one substep: the cd is not yet counting down
+    assert.equal(e.state, 'idle');
+    return e.cd;
+  };
+  const cd1 = withRow({ cooldownMult: 1 }, cdAfterBlow);
+  const cd2 = withRow({ cooldownMult: 0.85 }, cdAfterBlow);
+  assert.ok(cd1 >= 0.8 - 1e-9);
+  assert.ok(close(cd2, cd1 * 0.85, 1e-9), `${cd2} vs ${cd1 * 0.85}`);
+  // hp
+  const maxHp = (id) => twistFight(id)[1].maxHp;
+  assert.ok(close(withRow({ hpMult: 1.1 }, maxHp), withRow({ hpMult: 1 }, maxHp) * 1.1, 1e-9));
+  // a boss without a row (no bossId in BOSSES) is untwisted
+  const [b] = twistFight('nonexistent');
+  assert.equal(b.enemies[0].maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === 'troll'), 5, 1).hp);
+});
+
+test('summons arrive at each phase change, die with the boss, and the level is then won', () => {
+  const [b, boss] = bossFight(40);
+  assert.equal(boss.bossId, 'graveTroll');
+  const hero = b.hero;
+  const skeleton = data.ENEMIES.find((d) => d.id === 'skeleton');
+  boss.dummy = true;
+  const minions = () => b.enemies.filter((e) => e.minion);
+  assert.equal(minions().length, 0);
+  boss.hp = boss.maxHp * 0.7;
+  assert.equal(count(run(b, 0.3), 'phase'), 0);
+  assert.equal(minions().length, 0);
+  boss.hp = boss.maxHp * 0.5;
+  run(b, 0.3);
+  assert.equal(boss.phase, 2);
+  assert.equal(minions().length, 2);
+  for (const m of minions()) {
+    assert.equal(m.type, 'skeleton');
+    assert.equal(m.phase, undefined, 'a minion is a normal enemy');
+    assert.ok(m.x > TUNING.ARENA_W / 2, 'spawns at the edge farthest from the hero');
+    assert.ok(Math.abs(m.x - hero.x) >= TUNING.SPAWN_MIN_GAP);
+    assert.ok(close(m.maxHp, rules.enemyStats(skeleton, 1, 8).hp), 'scaled by the boss world');
+    assert.ok(m.x <= TUNING.ARENA_W - TUNING.ENEMY_BODY.skeleton.hw);
+  }
+  assert.equal(b.status, 'running');
+  // the hero on the far side: the minions come from the left edge
+  hero.x = 1450;
+  boss.hp = boss.maxHp * 0.3;
+  run(b, 0.3);
+  assert.equal(boss.phase, 3);
+  assert.equal(minions().length, 4);
+  const late = minions().slice(2);
+  for (const m of late) assert.ok(m.x < TUNING.ARENA_W / 2 && Math.abs(m.x - hero.x) >= TUNING.SPAWN_MIN_GAP);
+  // kill one minion by hand: it stays dead, the rest live on
+  late[0].hp = 0;
+  run(b, FRAME);
+  assert.equal(late[0].state, 'dead');
+  boss.hp = 0;
+  const ev = run(b, 1);
+  assert.equal(minions().filter((m) => m.state !== 'dead').length, 0, 'minions die with the boss');
+  assert.equal(count(ev, 'enemyDead'), 4, 'the boss and the three living minions');
+  assert.equal(b.status, 'won');
+  assert.equal(b.coinsEarned, rules.levelCoins(5, 8));
+});
+
+test('a boss without a summon never spawns minions', () => {
+  const [b, boss] = bossFight(5);
+  boss.dummy = true;
+  boss.hp = boss.maxHp * 0.2;
+  run(b, 0.3);
+  assert.equal(boss.phase, 3);
+  assert.equal(b.enemies.length, 1);
+});
+
+test('a boss level with summons is deterministic (level 40)', () => {
+  function script(i) {
+    return inp({ left: i % 200 >= 120, right: i % 200 < 120, jump: i % 40 === 0, attack: i % 7 === 0, dash: i % 60 === 0, special: i % 100 === 5 });
+  }
+  function play(seed) {
+    const b = battle('bronn', { levelIndex: 40, seed });
+    b.hero.hp = b.hero.maxHp = 1e9;
+    b.enemies[0].hp = b.enemies[0].maxHp * 0.7;
+    for (let i = 0; i < 1200; i++) {
+      if (i === 300) b.enemies[0].hp = Math.min(b.enemies[0].hp, b.enemies[0].maxHp * 0.5);
+      if (i === 600) b.enemies[0].hp = Math.min(b.enemies[0].hp, b.enemies[0].maxHp * 0.3);
+      combat.stepBattle(b, script(i), FRAME);
+    }
+    return b;
+  }
+  const realRandom = Math.random;
+  Math.random = () => {
+    throw new Error('combat must not use Math.random');
+  };
+  try {
+    const a = play(5);
+    assert.ok(a.enemies.some((e) => e.minion), 'minions were summoned');
+    assert.deepEqual(a, play(5));
+    assert.notDeepEqual(play(6), a);
+  } finally {
+    Math.random = realRandom;
+  }
+});

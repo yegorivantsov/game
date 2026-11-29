@@ -6,6 +6,7 @@
   const SH = (root.SH = root.SH || {});
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const rules = typeof require !== 'undefined' ? require('./rules.js') : SH.rules;
+  const bosses = typeof require !== 'undefined' ? require('./bosses.js') : SH.bosses;
   const { HEROES, WEAPONS, ENEMIES, BOSSES, LEVELS } = data;
 
   // Feel/physics constants (hp/damage/speeds/windups live in data.js).
@@ -51,12 +52,13 @@
       wolf: { hw: 28, h: 45 },
       mushroom: { hw: 22, h: 55 },
       troll: { hw: 55, h: 140 },
+      golem: { hw: 62, h: 150 },
       skeleton: { hw: 24, h: 66 },
       imp: { hw: 18, h: 60 },
       bat: { hw: 24, h: 78 }, // hovers (art), but its box covers the drawn bat and reaches the ground: swords hit it
     },
-    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160, skeleton: 92, imp: 450, bat: 70 }, // centre-to-centre
-    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8, skeleton: 1.3, imp: 2.0, bat: 1.0 },
+    ENEMY_REACH: { goblin: 70, wolf: 75, mushroom: 450, troll: 160, golem: 170, skeleton: 92, imp: 450, bat: 70 }, // centre-to-centre
+    ENEMY_COOLDOWN: { goblin: 1.0, wolf: 1.0, mushroom: 2.0, troll: 0.8, golem: 1.0, skeleton: 1.3, imp: 2.0, bat: 1.0 },
     ENEMY_COOLDOWN_JITTER: 0.4,
     ENEMY_SPEED_JITTER: 0.15, // each enemy walks at speed x(1 +- jitter)
     ENEMY_RECOVER: 0.35, // 'attack' state duration after the blow
@@ -69,22 +71,8 @@
     ENEMY_SHOT: { spore: { speed: 380, range: 650, y: 30 }, ember: { speed: 460, range: 650, y: 34 } },
     BLINK_TRIGGER: 160, // an imp this close to the hero blinks away ...
     BLINK_COOLDOWN: 3, // ... at most this often
-    BOSS_KNOCKBACK_SCALE: 0.15,
-    BOSS_DAMAGE_TAKEN: [0.19, 0.15, 0.11], // boss armor: multiplier on all damage it takes, per phase
-    BOSS_ROAR_TIME: 1.5, // after each phase change the boss roars: no attacks, no damage taken
-    BOSS_PHASES: [0.66, 0.33],
-    BOSS_SPEED_PER_PHASE: 0.15,
-    SLAM_RADIUS: 230,
-    SLAM_MULT: 1.15,
-    SLAM_WINDUP_MULT: 1.25,
-    SLAM_CLEAR_Y: 30, // a hero higher than this dodges the slam
-    SLAM_TRIGGER: 200,
-    CHARGE_TRIGGER: 200,
-    CHARGE_SPEED: 650,
-    CHARGE_TIME: 0.7,
-    CHARGE_MULT: 2.81,
-    CHARGE_HIT_H: 84, // the charging troll's hitbox height: a full jump clears it
   };
+  Object.assign(TUNING, bosses.TUNING); // boss constants live in bosses.js, readable here as before
 
   // One mulberry32 step: takes the 32-bit state, returns the value in [0, 1) and the next state.
   function mulberryNext(state) {
@@ -217,11 +205,14 @@
     return b;
   }
 
-  function spawnEnemy(b, type, x, bossId) {
+  const NO_TWIST = { speedMult: 1, cooldownMult: 1, hpMult: 1, summon: null }; // a boss without a BOSSES row
+
+  // `stage` defaults to the battle's own; summoned minions pass 1 (scaled by the world, not by the boss stage).
+  function spawnEnemy(b, type, x, bossId, stage) {
     const def = enemyDef(type);
     // fail at spawn, not mid-fight, if this enemy is missing from any per-enemy TUNING table
     for (const table of ['ENEMY_BODY', 'ENEMY_REACH', 'ENEMY_COOLDOWN']) tuned(table, type);
-    const s = rules.enemyStats(def, b.stage, b.world);
+    const s = rules.enemyStats(def, stage === undefined ? b.stage : stage, b.world);
     const e = {
       id: b.nextId++,
       type,
@@ -245,6 +236,9 @@
       e.phase = 1;
       e.roarUntil = -1;
       e.bossId = bossId || type;
+      const row = BOSSES.find((r) => r.id === e.bossId) || NO_TWIST; // its row's twists
+      Object.assign(e, { speedMult: row.speedMult, cooldownMult: row.cooldownMult, summon: row.summon });
+      e.hp = e.maxHp = s.hp * row.hpMult;
     }
     b.enemies.push(e);
     return e;
@@ -480,6 +474,7 @@
     e.state = 'windup';
     e.attack = attack;
     e.timer = windup;
+    e.windupTotal = windup; // how long this telegraph lasts in all (art draws its progress from it)
     e.hitDone = false;
     e.facing = b.hero.x >= e.x ? 1 : -1;
     emit(b, 'telegraph', e.x, body(e.type).h);
@@ -495,46 +490,30 @@
       if (dist <= reach * 0.9) startAttack(b, e, 'melee', def.windup);
       return;
     }
-    // boss: phase 1 swipe; phase 2 adds the ground slam; phase 3 adds the charge
-    const slamWindup = def.windup * TUNING.SLAM_WINDUP_MULT;
-    if (e.phase >= 3 && dist > TUNING.CHARGE_TRIGGER) {
-      startAttack(b, e, 'charge', def.windup);
-    } else if (e.phase >= 2 && dist <= TUNING.SLAM_TRIGGER) {
-      const attack = dist <= reach * 0.9 && rand(b) < 0.5 ? 'melee' : 'slam';
-      startAttack(b, e, attack, attack === 'slam' ? slamWindup : def.windup);
-    } else if (dist <= reach * 0.9) {
-      startAttack(b, e, 'melee', def.windup);
-    }
+    bosses.choose(b, e, def, dist, bossApi);
   }
 
   function resolveAttack(b, e) {
     const h = b.hero;
-    const bd = body(e.type);
-    if (e.attack === 'melee') {
+    if (e.phase !== undefined) {
+      bosses.resolve(b, e, bossApi);
+    } else if (e.attack === 'melee') {
       const reach = tuned('ENEMY_REACH', e.type);
       const front = (h.x - e.x) * e.facing;
-      if (front >= -TUNING.HERO_HALF_W && front <= reach && h.y < bd.h) hurtHero(b, e.damage, e.x);
-    } else if (e.attack === 'slam') {
-      if (Math.abs(h.x - e.x) <= TUNING.SLAM_RADIUS && h.y <= TUNING.SLAM_CLEAR_Y) {
-        hurtHero(b, e.damage * TUNING.SLAM_MULT, e.x);
-      }
+      if (front >= -TUNING.HERO_HALF_W && front <= reach && h.y < body(e.type).h) hurtHero(b, e.damage, e.x);
     } else if (TUNING.ENEMY_SHOT[e.attack]) {
-      const shot = TUNING.ENEMY_SHOT[e.attack];
-      b.projectiles.push({
-        id: b.nextId++,
-        owner: 'enemy',
-        kind: e.attack,
-        x: e.x + e.facing * bd.hw,
-        y: shot.y,
-        vx: e.facing * shot.speed,
-        mult: 1,
-        radius: 0,
-        range: shot.range,
-        traveled: 0,
-        damage: e.damage,
-      });
+      pushEnemyProjectile(b, e, e.attack, Object.assign({ damage: e.damage, dir: e.facing }, TUNING.ENEMY_SHOT[e.attack]));
     }
   }
+
+  // An enemy's projectile leaves its front (dir = the way it flies); `o` = {y, speed, range, damage, dir}.
+  function pushEnemyProjectile(b, e, kind, o) {
+    const p = { id: b.nextId++, owner: 'enemy', kind, x: e.x + o.dir * body(e.type).hw, y: o.y, vx: o.dir * o.speed };
+    b.projectiles.push(Object.assign(p, { mult: 1, radius: 0, range: o.range, traveled: 0, damage: o.damage }));
+  }
+
+  // What the boss module may use of combat (it never requires this file).
+  const bossApi = { TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, alive, body, clamp };
 
   // An imp whose hero came too close teleports RANGED_KEEP away from him, on the side with more room.
   function blink(b, e) {
@@ -558,33 +537,27 @@
     const dx = h.x - e.x;
     const dist = Math.abs(dx);
 
-    if (e.phase !== undefined && b.time < e.roarUntil) {
-      // roaring: stands still, never attacks
+    if (e.phase !== undefined && (b.time < e.roarUntil || bosses.update(b, e, dt, bossApi))) {
+      // roaring (stands still, never attacks), or the boss archetype took over this tick
     } else if (e.state === 'windup') {
       e.timer -= dt; // no damage while winding up
       if (e.timer <= 0) {
         e.state = 'attack';
-        e.timer = e.attack === 'charge' ? TUNING.CHARGE_TIME : TUNING.ENEMY_RECOVER;
+        e.timer = TUNING.ENEMY_RECOVER; // a boss attack may set its own while it resolves
         resolveAttack(b, e);
       }
     } else if (e.state === 'attack') {
-      if (e.attack === 'charge') {
-        e.x += e.facing * TUNING.CHARGE_SPEED * dt;
-        if (!e.hitDone && Math.abs(h.x - e.x) <= bd.hw + TUNING.HERO_HALF_W && h.y < TUNING.CHARGE_HIT_H) {
-          e.hitDone = hurtHero(b, e.damage * TUNING.CHARGE_MULT, e.x - e.facing);
-        }
-      }
       e.timer -= dt;
       if (e.timer <= 0) {
         e.state = 'idle';
         e.attack = null;
         const base = tuned('ENEMY_COOLDOWN', e.type);
-        e.cd = base + rand(b) * TUNING.ENEMY_COOLDOWN_JITTER;
+        e.cd = (base + rand(b) * TUNING.ENEMY_COOLDOWN_JITTER) * (e.cooldownMult || 1);
       }
     } else {
       if (def.blink && dist < TUNING.BLINK_TRIGGER && b.time >= e.blinkUntil) return blink(b, e);
       e.facing = dx >= 0 ? 1 : -1;
-      const speed = def.speed * e.speedMul * (1 + TUNING.BOSS_SPEED_PER_PHASE * ((e.phase || 1) - 1));
+      const speed = def.speed * e.speedMul * (1 + TUNING.BOSS_SPEED_PER_PHASE * ((e.phase || 1) - 1)) * (e.speedMult || 1);
       let move = 0;
       if (def.ranged) {
         if (dist > TUNING.RANGED_KEEP + TUNING.RANGED_BAND) move = e.facing;
@@ -599,15 +572,14 @@
     e.x = clamp(e.x, bd.hw, TUNING.ARENA_W - bd.hw);
   }
 
-  // Marks killed enemies dead and advances boss phases (emitting 'phase' once per threshold).
+  // Marks killed enemies dead (a dead boss takes its minions with it) and advances boss phases: 'phase' is emitted
+  // once per threshold and the boss module brings in that phase's summons.
   function finalizeEnemies(b) {
-    for (const e of b.enemies) {
+    for (const e of b.enemies.slice()) {
       if (!alive(e)) continue;
       if (e.hp <= 0) {
-        e.hp = 0;
-        e.state = 'dead';
-        e.vx = 0;
-        emit(b, 'enemyDead', e.x, body(e.type).h / 2);
+        kill(b, e);
+        if (e.phase !== undefined) for (const m of b.enemies) if (m.minion && alive(m)) kill(b, m);
         continue;
       }
       while (e.phase && e.phase <= TUNING.BOSS_PHASES.length && e.hp <= e.maxHp * TUNING.BOSS_PHASES[e.phase - 1]) {
@@ -617,8 +589,16 @@
         e.state = 'idle';
         e.attack = null;
         emit(b, 'phase', e.x, body(e.type).h);
+        bosses.onPhase(b, e, bossApi);
       }
     }
+  }
+
+  function kill(b, e) {
+    e.hp = 0;
+    e.state = 'dead';
+    e.vx = 0;
+    emit(b, 'enemyDead', e.x, body(e.type).h / 2);
   }
 
   function checkEnd(b) {

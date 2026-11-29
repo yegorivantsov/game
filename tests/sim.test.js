@@ -125,3 +125,49 @@ test('grindReplays is deterministic and a max-gear hero needs 0 replays in world
   assert.equal(a.replays, 0);
   assert.ok(a.winRate >= grind.GRIND_TARGET);
 });
+
+test('the bot jumps a golem shockwave like a spore, never dashes from its windup, and copes with summoned minions', () => {
+  const { botInput } = require('../tools/bot.js');
+  const combat = require('../js/combat.js');
+  const never = () => 0.99; // never misplays
+  const mk = () => {
+    const b = combat.createBattle({ heroId: 'bronn', levelIndex: 15, seed: 4 });
+    b.hero.hp = b.hero.maxHp = 1e9;
+    return b;
+  };
+  // windup of the shockwave: no dash (it is jumped, not outrun)
+  const w = mk();
+  const golem = w.enemies[0];
+  golem.x = w.hero.x + 500;
+  golem.state = 'windup';
+  golem.attack = 'shockwave';
+  golem.timer = 0.4;
+  for (let i = 0; i < 30; i++) {
+    assert.equal(botInput(w, never).dash, false, 'no dash during the shockwave windup');
+    combat.stepBattle(w, { dummy: 0 }, 1 / 60);
+    golem.timer = 0.4;
+    golem.state = 'windup';
+  }
+  // a wave on its way: the bot asks for a jump shortly before it arrives (we press nothing else: the hero stands
+  // still, so the timing is the rule's own), and that jump clears it
+  const b = mk();
+  b.enemies[0].dummy = true;
+  b.enemies[0].x = b.hero.x + 700;
+  b.projectiles.push({ id: 90, owner: 'enemy', kind: 'shockwave', x: b.hero.x - 250, y: 22, vx: 380, mult: 1, radius: 0, range: 900, traveled: 0, damage: 5 });
+  let jumped = false;
+  let hurt = 0;
+  for (let i = 0; i < 120; i++) {
+    const jump = !jumped && botInput(b, never).jump;
+    jumped = jumped || jump;
+    combat.stepBattle(b, { jump }, 1 / 60);
+    hurt += b.events.filter((e) => e.type === 'hurt').length;
+  }
+  assert.ok(jumped, 'the bot jumped');
+  assert.equal(hurt, 0, 'and the wave missed');
+  // summoned minions are ordinary enemies: a whole boss fight with summons runs without throwing
+  const s = combat.createBattle({ heroId: 'bronn', levelIndex: 40, seed: 2 });
+  s.enemies[0].hp = s.enemies[0].maxHp * 0.4;
+  const rng = combat.mulberry32(5);
+  for (let i = 0; i < 1500 && s.status === 'running'; i++) combat.stepBattle(s, botInput(s, rng), 1 / 30);
+  assert.ok(s.enemies.some((e) => e.minion));
+});

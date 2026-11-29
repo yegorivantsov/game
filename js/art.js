@@ -428,8 +428,7 @@
   // Telegraph: the ground zone the coming blow covers, drawn under the enemy (world space).
   function drawWarning(ctx, e, def, t) {
     const hw = T.ENEMY_BODY[e.type].hw;
-    const wd = e.attack === 'slam' ? def.windup * T.SLAM_WINDUP_MULT : def.windup;
-    const prog = clamp(1 - e.timer / wd, 0, 1);
+    const prog = clamp(1 - e.timer / (e.windupTotal || def.windup), 0, 1);
     let x0;
     let x1;
     let y0 = 0;
@@ -438,6 +437,8 @@
       [x0, x1, top] = [e.x - T.SLAM_RADIUS, e.x + T.SLAM_RADIUS, 40];
     } else if (e.attack === 'charge') {
       [x0, x1, top] = [e.x, e.x + e.facing * (T.CHARGE_SPEED * T.CHARGE_TIME + hw), T.CHARGE_HIT_H];
+    } else if (e.attack === 'shockwave') {
+      [x0, x1, y0, top] = [e.x - T.SHOCKWAVE_RANGE, e.x + T.SHOCKWAVE_RANGE, 0, T.SHOCKWAVE_Y + T.PROJ_RADIUS * 2];
     } else if (def.ranged) {
       [x0, x1, y0, top] = [e.x, e.x + e.facing * T.ENEMY_SHOT[e.attack].range, 16, 28];
     } else {
@@ -482,9 +483,8 @@
     const boss = e.phase !== undefined;
     const winding = e.state === 'windup';
     const roar = boss && b.time < e.roarUntil ? 1 : 0;
-    const wd = e.attack === 'slam' ? def.windup * T.SLAM_WINDUP_MULT : def.windup;
     const a = {
-      wind: winding ? clamp(1 - e.timer / wd, 0, 1) : 0,
+      wind: winding ? clamp(1 - e.timer / (e.windupTotal || def.windup), 0, 1) : 0,
       strike: e.state === 'attack' ? clamp(e.timer / (e.attack === 'charge' ? T.CHARGE_TIME : T.ENEMY_RECOVER), 0, 1) : 0,
       walk: e.state === 'idle' && !roar,
       ph: e.x * 0.08,

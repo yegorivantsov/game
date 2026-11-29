@@ -1,16 +1,63 @@
 'use strict';
-// Sprites for the archetypes added after the demo (skeleton, imp, bat), the ember projectile and the blink effect.
+// Sprites for the archetypes added after the demo (skeleton, imp, bat, the golem boss), the ember and shockwave
+// projectiles and the blink effect.
 // js/art.js merges these tables into its own. Every enemy sprite is `(P, e, a)`: P is the hand-drawn pen (colour hue and
 // red telegraph tint already handled by draw.pen), e the enemy, a = {wind 0..1 (winding up), strike 1..0 (recovering),
 // walk, ph (walk phase), roar}. The origin is the enemy's feet, facing +x, up is -y. Draws only through P.ctx.
 (function (root) {
   const SH = (root.SH = root.SH || {});
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
-  const { INK, hash, jit, lerp, ell, shape, limb, lowerLimb, glow } = draw;
+  const { INK, hash, jit, mix, lerp, ell, shape, limb, lowerLimb, glow } = draw;
 
   const swing = (a, s) => (a.walk ? Math.sin(a.ph + (s > 0 ? 0 : Math.PI)) * 8 : 0);
 
   const ENEMY_ART = {
+    // A heap of grey rock with glowing cracks that burn hotter every phase. Slow: it lifts both fists for the slam and
+    // the shockwave, and drops them on the ground. Same pose conventions as the troll (art.js).
+    golem(P, e, a) {
+      const tp = e.phase || 1;
+      const rock = mix('#8a7e72', '#5a2e24', (tp - 1) * 0.22);
+      const dark = mix(rock, '#000000', 0.35);
+      const lava = tp >= 3 ? '#ff3a1a' : '#ffa42a';
+      const up = e.state === 'windup' ? a.wind : 0;
+      const wave = e.attack === 'shockwave';
+      glow(P.ctx, 0, -84, 90 + tp * 12, lava, 0.12 + tp * 0.07);
+      for (const s of [-1, 1]) {
+        const sw = a.walk ? Math.sin(a.ph + (s > 0 ? 0 : Math.PI)) * 8 : 0;
+        limb(P, s * 22, -56, s * 26 + sw, -4, 30, dark);
+      }
+      // arms: rest -> raised overhead (windup) -> fist on the ground (strike); both go up in a roar and a shockwave
+      const hand = (rest, top, down) => {
+        let h = [lerp(rest[0], top[0], up), lerp(rest[1], top[1], up)];
+        if (e.state === 'attack' && a.strike > 0) h = [lerp(rest[0], down[0], a.strike), lerp(rest[1], down[1], a.strike)];
+        return a.roar ? top : h;
+      };
+      const far = wave || a.roar ? hand([-58, -70], [-20, -190], [-70, -16]) : [-58, -70];
+      const near = hand([60, -66], [16, -194], [82, -16]);
+      limb(P, -36, -118, far[0], far[1], 24, dark);
+      ell(P, far[0], far[1], 22, 20, dark);
+      ell(P, 0, -92, 54, 48, rock);
+      ell(P, 6, -84, 32, 30, mix(rock, '#ffffff', 0.18));
+      shape(P, [[-34, -64], [34, -64], [28, -40], [0, -34], [-28, -40]], dark, true); // hips
+      for (const [x1, y1, x2, y2, x3, y3] of [[-26, -112, -14, -92, -24, -72], [16, -116, 8, -96, 24, -78], [-4, -70, 4, -54, -2, -42]]) {
+        P.ctx.strokeStyle = lava; // light, so drawn without an outline
+        P.ctx.lineWidth = 3.5;
+        P.ctx.beginPath();
+        P.ctx.moveTo(x1, y1);
+        P.ctx.lineTo(x2, y2);
+        P.ctx.lineTo(x3, y3);
+        P.ctx.stroke();
+      }
+      const hx = 20 - up * 6 - a.roar * 8;
+      const hy = -136 - a.roar * 6;
+      ell(P, hx, hy, 24, 20, rock);
+      shape(P, [[hx - 4, hy - 9], [hx + 24, hy - 9], [hx + 22, hy - 2], [hx - 4, hy - 3]], dark, true); // brow
+      ell(P, hx + 11, hy + 1, 5, 4, lava);
+      if (a.roar) ell(P, hx + 10, hy + 12, 9, 6 + a.roar * 4, '#2a0c14');
+      limb(P, 34, -118, near[0], near[1], 26, rock);
+      ell(P, near[0], near[1], 27, 24, rock);
+      ell(P, near[0] + 6, near[1] - 6, 9, 7, mix(rock, '#ffffff', 0.25));
+    },
     // Bone-white, with a round shield and a long rusty blade: slow, sturdy, reaches further than a goblin.
     skeleton(P, e, a) {
       const bone = '#e8e2cc';
@@ -105,6 +152,16 @@
 
   // Projectiles drawn here instead of art.js's built-in kinds: (P, p, t), already translated to the projectile.
   const PROJECTILE_ART = {
+    // The golem's wave: a crest of jagged rock and dust racing along the ground; a jump clears it.
+    shockwave(P, p, t) {
+      const f = Math.sin(t * 40) * 2;
+      glow(P.ctx, 0, 6, 54, '#ffa42a', 0.55);
+      P.ctx.scale(1.3, 1.3); // the hit zone is 30 px tall: draw it generously
+      shape(P, [[-46 + f, 14], [-30, -4], [-18, 4], [-4, -22], [8, -2], [22, -14], [30, 14]], '#8a7e72', true);
+      shape(P, [[-24, 14], [-12, 0], [0, 14]], '#c9bba8', true);
+      ell(P, 28, 8, 9, 7, '#ffd28a');
+      ell(P, -40, 10, 7, 5, '#c9bba8');
+    },
     ember(P, p, t) {
       const f = Math.sin(t * 40) * 2;
       glow(P.ctx, 0, 0, 44, '#ff7a1a', 0.75);

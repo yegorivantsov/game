@@ -211,17 +211,43 @@ test('the red tint pulses: weakest pulse is less red than the strongest', () => 
   assert.ok(sum(strong) > sum(weak));
 });
 
-test('the boss is drawn in every phase, attack pose and roar, with a red windup for each attack', () => {
-  for (const phase of [1, 2, 3]) {
-    for (const attack of ['melee', 'slam', 'charge']) {
-      const wind = drawOnce(enemyBattle('troll', 'windup', attack, { phase }), PEAK_T);
-      assert.ok(reds(wind).hex.length > 5 && reds(wind).rgba.length > 0, `troll phase ${phase} ${attack}`);
-      assert.ok(drawOnce(enemyBattle('troll', 'attack', attack, { phase }), 1.3).length > 100);
+test('every boss archetype is drawn in every phase, attack pose and roar, with a red windup for each attack', () => {
+  const bossDefs = data.ENEMIES.filter((d) => d.role === 'boss');
+  assert.ok(bossDefs.length >= 2);
+  for (const def of bossDefs) {
+    for (const phase of [1, 2, 3]) {
+      for (const attack of def.attacks) {
+        const wind = drawOnce(enemyBattle(def.id, 'windup', attack, { phase }), PEAK_T);
+        assert.ok(reds(wind).hex.length > 5 && reds(wind).rgba.length > 0, `${def.id} phase ${phase} ${attack}`);
+        assert.ok(wind.some((e) => e[0] === 'fillText' && e[1] === '!'), `${def.id} ${attack}: badge`);
+        assert.ok(drawOnce(enemyBattle(def.id, 'attack', attack, { phase }), 1.3).length > 100);
+      }
+      const roar = drawOnce(enemyBattle(def.id, 'idle', null, { phase, roar: true }), 1.3);
+      const calm = drawOnce(enemyBattle(def.id, 'idle', null, { phase }), 1.3);
+      assert.ok(roar.length > calm.length, `${def.id}: roar adds rings (phase ${phase})`);
     }
-    const roar = drawOnce(enemyBattle('troll', 'idle', null, { phase, roar: true }), 1.3);
-    const calm = drawOnce(enemyBattle('troll', 'idle', null, { phase }), 1.3);
-    assert.ok(roar.length > calm.length, `roar adds rings (phase ${phase})`);
   }
+});
+
+test('the shockwave warning covers the ground on both sides of the golem; the wave itself has its own sprite', () => {
+  const b = enemyBattle('golem', 'windup', 'shockwave', { level: 15 });
+  const e = b.enemies[0];
+  assert.equal(e.windupTotal, undefined, 'a hand-placed state has no windup length: art falls back to the row');
+  const zone = drawOnce(b, PEAK_T).filter((c) => c[0] === 'fillRect' && c[3] >= combat.TUNING.SHOCKWAVE_RANGE * 2);
+  assert.ok(zone.length > 0, 'a zone as wide as the wave travels, both ways');
+  assert.ok(zone.every((c) => c[1] <= e.x - combat.TUNING.SHOCKWAVE_RANGE + 1 && c[1] + c[3] >= e.x + combat.TUNING.SHOCKWAVE_RANGE - 1));
+  // the warning grows with the windup: it reads e.windupTotal when the battle stored it
+  e.windupTotal = e.timer * 1.0001;
+  const alpha = (log) => log.filter((c) => c[0] === 'set fillStyle' && /^rgba\(255,30,20,/.test(c[1])).map((c) => c[1]);
+  const late = alpha(drawOnce(b, PEAK_T));
+  e.windupTotal = e.timer * 4;
+  assert.notDeepEqual(alpha(drawOnce(b, PEAK_T)), late);
+
+  const calm = enemyBattle('golem', 'idle', null, { level: 15 });
+  calm.projectiles.push({ id: 99, owner: 'enemy', kind: 'shockwave', x: 800, y: combat.TUNING.SHOCKWAVE_Y, vx: 380, damage: 1 });
+  const wave = setFills(drawOnce(calm, 1.0));
+  calm.projectiles[0].kind = 'spore';
+  assert.notDeepEqual(wave, setFills(drawOnce(calm, 1.0)));
 });
 
 test('every HEROES id is drawn with every weapon type and a skin from each rarity without throwing', () => {

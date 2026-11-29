@@ -62,9 +62,10 @@ function decide(b, m, rng, profile) {
     m.state.set(e.id, e.state);
   }
 
-  // Dodge: an enemy blow is about to land (accounting for the reaction delay) -> dash away from it.
+  // Dodge: an enemy blow is about to land (accounting for the reaction delay) -> dash away from it. Projectile attacks
+  // (a spore, an ember, the golem's shockwave) are not dashed: the rule below jumps the projectile instead.
   for (const e of b.enemies) {
-    if (!alive(e) || e.state !== 'windup' || ENEMY_BY_ID[e.type].ranged) continue;
+    if (!alive(e) || e.state !== 'windup' || ENEMY_BY_ID[e.type].ranged || e.attack === 'shockwave') continue;
     if (m.missed.has(e.id)) continue;
     const late = e.timer - delay;
     if (late > 0 && late <= 0.17 && Math.abs(e.x - h.x) <= threatReach(e) && h.dashCd <= delay) {
@@ -77,7 +78,7 @@ function decide(b, m, rng, profile) {
       return input;
     }
   }
-  // Spores: jump over one that will reach the hero shortly after the reaction delay.
+  // Spores and shockwaves: jump over one that will reach the hero shortly after the reaction delay.
   for (const p of b.projectiles) {
     if (p.owner !== 'enemy' || Math.sign(h.x - p.x) !== Math.sign(p.vx)) continue;
     if (!m.state.has(-p.id)) m.state.set(-p.id, rng() < profile.misplay ? 'missed' : 'seen');
