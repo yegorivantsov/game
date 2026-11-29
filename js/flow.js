@@ -93,13 +93,17 @@
   }
 
   // Copies the raw stored save under a backup key before a fallback game is first written over it.
+  // An existing backup is never replaced (it holds the original progress; what is in storage by the
+  // time of a second fallback may already be a fresh game). Returns 'written', 'kept' (a backup was
+  // already there) or 'failed' (the caller must then not overwrite the stored save).
   function backupStored(storage, key, raw) {
-    if (!storage || typeof raw !== 'string') return false;
+    if (!storage || typeof raw !== 'string') return 'failed';
     try {
+      if (storage.getItem(key) !== null) return 'kept';
       storage.setItem(key, raw);
-      return true;
+      return 'written';
     } catch (e) {
-      return false;
+      return 'failed';
     }
   }
 

@@ -63,7 +63,10 @@
 
   function persist() {
     if (backupRaw !== null) {
-      flow.backupStored(storage, BACKUP_KEY, backupRaw);
+      // Overwrite the stored save only once its backup is confirmed (written now or already there).
+      if (flow.backupStored(storage, BACKUP_KEY, backupRaw) === 'failed') {
+        return toast('Could not back up the old save, so progress is not saved right now', false);
+      }
       backupRaw = null;
     }
     if (!store.write(app.save) && !saveWarned) {
@@ -493,7 +496,7 @@
     } catch (e) {
       app.save = null;
     }
-    if (!app.save || plan.fresh) return freshStart('Something went wrong, so a new game was started. Your old save is kept.');
+    if (!app.save || plan.fresh) return freshStart('Something went wrong, so a fresh game was started.');
     go(plan.screen);
     toast('Something went wrong; back at the hub', false);
   }

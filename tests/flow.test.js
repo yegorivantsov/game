@@ -184,12 +184,20 @@ test('recoveryPlan: first error goes to a clean hub, repeated errors start fresh
   assert.equal(flow.recoveryPlan(1).persist, false);
 });
 
-test('backupStored copies the old raw save under its own key and survives a throwing storage', () => {
+test('backupStored writes once and never overwrites an existing backup', () => {
   const map = new Map([['k', '{"coins":99}']]);
   const storage = { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, v) };
-  assert.equal(flow.backupStored(storage, 'k.backup', map.get('k')), true);
+  assert.equal(flow.backupStored(storage, 'k.backup', map.get('k')), 'written');
   assert.equal(map.get('k.backup'), '{"coins":99}');
   assert.equal(map.get('k'), '{"coins":99}');
-  assert.equal(flow.backupStored(null, 'k.backup', 'x'), false);
-  assert.equal(flow.backupStored({ setItem() { throw new Error('full'); } }, 'b', 'x'), false);
+  // a later fallback sees the fresh game in storage: it must not replace the original backup
+  assert.equal(flow.backupStored(storage, 'k.backup', '{"coins":0}'), 'kept');
+  assert.equal(map.get('k.backup'), '{"coins":99}');
+});
+
+test('backupStored reports failure for missing, non-string and throwing storage', () => {
+  assert.equal(flow.backupStored(null, 'b', 'x'), 'failed');
+  assert.equal(flow.backupStored({ getItem: () => null, setItem() {} }, 'b', null), 'failed');
+  assert.equal(flow.backupStored({ getItem: () => null, setItem() { throw new Error('full'); } }, 'b', 'x'), 'failed');
+  assert.equal(flow.backupStored({ getItem() { throw new Error('denied'); }, setItem() {} }, 'b', 'x'), 'failed');
 });
