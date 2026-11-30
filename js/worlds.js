@@ -394,52 +394,55 @@
 
   // Same order as WORLDS. archetype: which boss AI and art (an ENEMIES id with role 'boss'). Twists: speedMult
   // (walking speed), cooldownMult (its attack cooldowns; ENEMY_COOLDOWN x mult stays >= 0.8 s), hpMult (0.8-1.25, tuning
-  // only), summon ({enemy, count} arrive at each phase change and vanish with the boss) or null.
+  // only; the balance sim set every twist, so the spec's 1.2-1.25 speeds and 0.85-0.9 cooldowns are partly relaxed), summon ({enemy, count} arrive at each phase change and vanish with the boss) or null.
   const bossRow = (id, name, archetype, tint, twist) =>
     Object.assign({ id, name, archetype, tint, speedMult: 1, cooldownMult: 1, hpMult: 1, summon: null }, twist);
   const hue = (color, k = 0.3) => ({ color, k });
   const BOSSES = [
-    bossRow('troll', 'Ancient Troll', 'troll', null),
+    bossRow('troll', 'Ancient Troll', 'troll', null, { speedMult: 1.4, hpMult: 0.99 }),
     bossRow('marshSnapper', 'Marsh Snapper', 'beast', hue('#3a8a4a'), { hpMult: 0.9 }),
     bossRow('magmaGolem', 'Magma Golem', 'golem', hue('#ff6a1a')),
-    bossRow('frostWitch', 'Frost Witch', 'sorcerer', hue('#7ac8ff')),
-    bossRow('duneLion', 'Dune Lion', 'beast', hue('#e8a030'), { speedMult: 1.15, hpMult: 1.08 }),
-    bossRow('crystalGolem', 'Crystal Golem', 'golem', hue('#3ae0f0'), { summon: { enemy: 'bat', count: 2 } }),
-    bossRow('stormCaller', 'Storm Caller', 'sorcerer', hue('#6a7ac8'), { cooldownMult: 0.9 }),
-    bossRow('graveTroll', 'Grave Troll', 'troll', hue('#8a7ab8'), { summon: { enemy: 'skeleton', count: 2 } }),
+    bossRow('frostWitch', 'Frost Witch', 'sorcerer', hue('#7ac8ff'), { hpMult: 0.95 }),
+    bossRow('duneLion', 'Dune Lion', 'beast', hue('#e8a030'), { speedMult: 1.075 }),
+    bossRow('crystalGolem', 'Crystal Golem', 'golem', hue('#3ae0f0'), { hpMult: 0.95, summon: { enemy: 'bat', count: 1 } }),
+    bossRow('stormCaller', 'Storm Caller', 'sorcerer', hue('#6a7ac8'), { hpMult: 0.95 }),
+    bossRow('graveTroll', 'Grave Troll', 'troll', hue('#8a7ab8'), { speedMult: 0.9, cooldownMult: 1.3, summon: { enemy: 'skeleton', count: 1 } }),
     bossRow('thunderApe', 'Thunder Ape', 'beast', hue('#c8b02a'), { speedMult: 1.2 }),
-    bossRow('coralColossus', 'Coral Colossus', 'golem', hue('#e8607a'), { summon: { enemy: 'wolf', count: 2 } }),
-    bossRow('skyQueen', 'Sky Queen', 'sorcerer', hue('#f0d050'), { summon: { enemy: 'bat', count: 2 } }),
-    bossRow('clockworkTitan', 'Clockwork Titan', 'golem', hue('#c88030'), { cooldownMult: 0.85 }),
-    bossRow('brambleKing', 'Bramble King', 'troll', hue('#c83a6a'), { speedMult: 1.2, summon: { enemy: 'goblin', count: 2 } }),
-    bossRow('lavaHound', 'Lava Hound', 'beast', hue('#ff3a1a', 0.33), { speedMult: 1.25, cooldownMult: 0.9 }),
-    bossRow('shadowLord', 'Shadow Lord', 'sorcerer', hue('#9a2ae0', 0.33), { cooldownMult: 0.85, summon: { enemy: 'imp', count: 2 } }),
+    bossRow('coralColossus', 'Coral Colossus', 'golem', hue('#e8607a'), { hpMult: 0.95, summon: { enemy: 'wolf', count: 1 } }),
+    bossRow('skyQueen', 'Sky Queen', 'sorcerer', hue('#f0d050'), { hpMult: 0.85, summon: { enemy: 'bat', count: 3 } }),
+    bossRow('clockworkTitan', 'Clockwork Titan', 'golem', hue('#c88030'), { cooldownMult: 0.85, hpMult: 0.95 }),
+    bossRow('brambleKing', 'Bramble King', 'troll', hue('#c83a6a'), { speedMult: 0.9, hpMult: 0.88, summon: { enemy: 'goblin', count: 1 } }),
+    bossRow('lavaHound', 'Lava Hound', 'beast', hue('#ff3a1a', 0.33), { hpMult: 0.95 }),
+    bossRow('shadowLord', 'Shadow Lord', 'sorcerer', hue('#9a2ae0', 0.33), { cooldownMult: 1.4, hpMult: 0.9, summon: { enemy: 'imp', count: 1 } }),
   ];
 
-  // Stages 1-4 as tuned for world 1, with each enemy replaced by its roster slot.
+  // Stages 1-4 as tuned on all fifteen worlds, with each enemy replaced by its roster slot.
   const slot = (name, count) => ({ slot: name, count });
   const WAVE_TEMPLATE = [
     [
-      [slot('melee', 5)],
-      [slot('melee', 5), slot('fast', 2), slot('ranged', 2)],
-      [slot('melee', 4), slot('fast', 2), slot('ranged', 6)],
+      [slot('melee', 4)],
+      [slot('melee', 6), slot('fast', 2), slot('ranged', 2)],
+      [slot('melee', 2), slot('fast', 1), slot('ranged', 7)],
     ],
     [
       [slot('melee', 2)],
       [slot('melee', 4), slot('fast', 2), slot('ranged', 2)],
-      [slot('melee', 3), slot('fast', 2), slot('ranged', 2)],
-    ],
-    [
-      [slot('melee', 3)],
-      [slot('melee', 3), slot('fast', 2)],
-      [slot('melee', 2), slot('fast', 1), slot('ranged', 2)],
-    ],
-    [
-      [slot('melee', 2)],
       [slot('melee', 2), slot('fast', 2), slot('ranged', 1)],
-      [slot('melee', 1), slot('fast', 2), slot('ranged', 1)],
+    ],
+    [
+      [slot('melee', 1)],
+      [slot('melee', 3), slot('fast', 2)],
+      [slot('melee', 2), slot('fast', 1), slot('ranged', 1)],
+    ],
+    [
+      [slot('melee', 1)],
+      [slot('melee', 2), slot('fast', 2), slot('ranged', 1)],
+      [slot('melee', 1), slot('fast', 3)],
     ],
   ];
+
+
+
 
   function stageWaves(world, stage) {
     const template = WAVE_TEMPLATE[stage - 1];

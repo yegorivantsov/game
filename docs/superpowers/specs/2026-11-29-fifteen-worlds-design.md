@@ -100,14 +100,14 @@ speed the reverse, two heroes per class.
 ### Scaling and economy (log-linear)
 Constants live in `ECONOMY` (data); formulas in `rules.js`. With `LPW = 3` (levels per world), `w` = world, `s` = stage:
 - Hero level L: hp and damage x `1.08^L`. Weapon level L: damage x `1.10^L`. Max level 60 (hero and weapon).
-- Upgrade cost: `round(base x 1.12^L)`, base hero 70, weapon 60.
+- Upgrade cost: `round(base x 1.12^L)`, base hero 70, weapon 60 (balance task: 83 and 71, so that one world's coins pay for exactly 3 upgrade pairs and the expected gear does not drift between worlds).
 - Coins: `levelCoins(s, w) = round(40 x 1.25^(s-1) x 1.12^(LPW(w-1)) x (s = 5 ? 3 : 1))` (world 1 unchanged: 40 ... 293).
 - Chest price: `round(120 x 1.12^(LPW(h-1)))`, `h` = highest unlocked world (replaying old worlds cannot farm cheap chests).
 - Boss reward: always a weapon of the winning hero's own type, rarity >= `min(6, 2 + floor((w-1)/3))` (Rare in worlds
   1-3 ... Mythic in 13-15), auto-equipped when rarer than the equipped one (stones move along).
   Every new weapon (boss or chest) arrives at the level of the best owned weapon of its type, so rarity never costs levels.
 - Enemies: `hp = base x 1.25^(s-1) x (1.08 x 1.10)^E x rarityMult(R)`, `damage = base x 1.25^(s-1) x 1.08^E`, where
-  `E = 0` in world 1 else `LPW(w-1) + 1` (the +1 is `WORLD_LEVEL_OFFSET`, tunable) and `R` = the boss-reward rarity
+  `E = 0` in world 1 else `LPW(w-1) + 1` (the +1 is `WORLD_LEVEL_OFFSET`, tunable; 0.4 after balancing) and `R` = the boss-reward rarity
   floor of the previous world (0 in world 1). Bosses multiply by their `hpMult`.
 - Recommended hero level for world w: `LPW(w-1)`, shown on the map.
 

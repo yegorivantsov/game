@@ -80,13 +80,14 @@ test('enemyStats', () => {
   const l3 = rules.enemyStats(def, 3, 1);
   assert.ok(Math.abs(l3.hp - def.hp * 1.5625) < 1e-9);
   assert.ok(Math.abs(l3.damage - def.damage * 1.5625) < 1e-9);
-  // world 2: E = 3 + 1 levels, previous world's boss rarity floor (Rare, x1.25) on hp
+  // world 2: E = 3 + WORLD_LEVEL_OFFSET levels, previous world's boss rarity floor (Rare, x1.25) on hp
+  const off = data.ECONOMY.WORLD_LEVEL_OFFSET;
   const w2 = rules.enemyStats(def, 1, 2);
-  assert.ok(near(w2.hp, def.hp * 2.48986, 1e-4 * def.hp));
-  assert.ok(near(w2.damage, def.damage * 1.36049, 1e-4 * def.damage));
+  assert.ok(near(w2.hp, def.hp * 1.188 ** (3 + off) * 1.25, 1e-6 * def.hp));
+  assert.ok(near(w2.damage, def.damage * 1.08 ** (3 + off), 1e-6 * def.damage));
   const w15 = rules.enemyStats(def, 5, 15);
-  assert.ok(near(w15.hp / (def.hp * 1.25 ** 4 * 1.188 ** 43 * 2.4), 1, 1e-9));
-  assert.ok(near(w15.damage / (def.damage * 1.25 ** 4 * 1.08 ** 43), 1, 1e-9));
+  assert.ok(near(w15.hp / (def.hp * 1.25 ** 4 * 1.188 ** (42 + off) * 2.4), 1, 1e-9));
+  assert.ok(near(w15.damage / (def.damage * 1.25 ** 4 * 1.08 ** (42 + off)), 1, 1e-9));
   const l1 = rules.enemyStats(def, 1, 1);
   assert.equal(l1.hp, def.hp);
 });
@@ -127,9 +128,9 @@ test('chest distribution', () => {
 });
 
 test('upgrade cost, level coins and chest price', () => {
-  assert.equal(rules.upgradeCost(0, 'hero'), 70);
-  assert.equal(rules.upgradeCost(1, 'weapon'), 67);
-  assert.equal(rules.upgradeCost(10, 'hero'), 217);
+  assert.equal(rules.upgradeCost(0, 'hero'), 83);
+  assert.equal(rules.upgradeCost(1, 'weapon'), 80);
+  assert.equal(rules.upgradeCost(10, 'hero'), 258);
   assert.equal(rules.MAX_LEVEL, 60);
   assert.equal(rules.MAX_LEVEL, data.ECONOMY.MAX_LEVEL);
   assert.equal(rules.levelCoins(1, 1), 40);
@@ -147,7 +148,8 @@ test('boss rarity floors and the recommended hero level per world', () => {
   assert.deepEqual([1, 2, 3, 4, 7, 10, 13, 15].map(rules.bossMinRarity), [2, 2, 2, 3, 4, 5, 6, 6]);
   assert.deepEqual([1, 2, 5].map(rules.expectedRarity), [0, 2, 3]);
   assert.deepEqual([1, 2, 15].map(rules.recommendedHeroLevel), [0, 3, 42]);
-  assert.deepEqual([1, 2, 15].map(rules.enemyWorldLevels), [0, 4, 43]);
+  const off = data.ECONOMY.WORLD_LEVEL_OFFSET;
+  assert.deepEqual([1, 2, 15].map(rules.enemyWorldLevels), [0, 3 + off, 42 + off]);
 });
 
 test('data tables shape', () => {
@@ -180,10 +182,10 @@ test('data tables shape', () => {
 // against a template or roster edit that changes them unnoticed.
 const g = (enemy, count) => ({ enemy, count });
 const WORLD_1_WAVES = [
-  [[g('goblin', 5)], [g('goblin', 5), g('wolf', 2), g('mushroom', 2)], [g('goblin', 4), g('wolf', 2), g('mushroom', 6)]],
-  [[g('goblin', 2)], [g('goblin', 4), g('wolf', 2), g('mushroom', 2)], [g('goblin', 3), g('wolf', 2), g('mushroom', 2)]],
-  [[g('goblin', 3)], [g('goblin', 3), g('wolf', 2)], [g('goblin', 2), g('wolf', 1), g('mushroom', 2)]],
-  [[g('goblin', 2)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)], [g('goblin', 1), g('wolf', 2), g('mushroom', 1)]],
+  [[g('goblin', 4)], [g('goblin', 6), g('wolf', 2), g('mushroom', 2)], [g('goblin', 2), g('wolf', 1), g('mushroom', 7)]],
+  [[g('goblin', 2)], [g('goblin', 4), g('wolf', 2), g('mushroom', 2)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)]],
+  [[g('goblin', 1)], [g('goblin', 3), g('wolf', 2)], [g('goblin', 2), g('wolf', 1), g('mushroom', 1)]],
+  [[g('goblin', 1)], [g('goblin', 2), g('wolf', 2), g('mushroom', 1)], [g('goblin', 1), g('wolf', 3)]],
   [],
 ];
 

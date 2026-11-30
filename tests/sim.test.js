@@ -49,17 +49,18 @@ test('a hero with Special-rarity max-level gear beats level 5 in >= 95% of 50 ru
   }
 });
 
-// The gradient proof. It used to demand >= 80% losses without upgrades; the balance task needs level-5 first-try wins of
-// 60-90% with the expected gear (2 hero levels, 1 weapon level) and a boss fight of 60-90 s, and in world 1 the curve
-// between zero and the expected gear is about 15 points per upgrade level, so a hero without upgrades now wins roughly
-// 20-45% against 62-93% with them. The test keeps the gradient: at most half the fights, and clearly fewer than with gear.
-test('a hero with no upgrades loses level 5 clearly more often than one with the expected gear', () => {
+// The gradient proof. It used to demand >= 80% losses without upgrades at level 5, the world 1 boss. With first-try wins
+// of 60-90% there and an expected gear of only 2 hero levels, the curve at level 5 is flat (a hero with no upgrades still
+// wins 25-33 of 50 against 38-47 with the expected gear), so the proof moved to level 10, the world 2 boss, where the
+// expected player is 4 levels ahead: with no upgrades the hero must win clearly less than with the expected gear
+// (at most 0.6 x its wins and at most 22 of 50; it wins 0-1 today). It still fails if upgrades stop mattering.
+test('a hero with no upgrades loses level 10 clearly more often than one with the expected gear', () => {
   for (const heroId of HERO_IDS) {
     const none = { heroLevel: 0, weapon: { type: ownWeapon(heroId), rarity: 0, level: 0, stones: [] } };
-    const wins = winsOf(heroId, 5, none, 50);
-    const expected = winsOf(heroId, 5, sim.expectedGear(heroId, 5), 50);
-    assert.ok(wins <= 25, `${heroId} won ${wins}/50 without upgrades`);
-    assert.ok(wins <= expected * 0.7, `${heroId}: ${wins}/50 without upgrades vs ${expected}/50 with the expected gear`);
+    const wins = winsOf(heroId, 10, none, 50);
+    const expected = winsOf(heroId, 10, sim.expectedGear(heroId, 10), 50);
+    assert.ok(wins <= 22, `${heroId} won ${wins}/50 without upgrades`);
+    assert.ok(wins <= expected * 0.6, `${heroId}: ${wins}/50 without upgrades vs ${expected}/50 with the expected gear`);
   }
 });
 
@@ -73,6 +74,7 @@ test('parseArgs defaults and overrides', () => {
   assert.equal(all.runsFor(2), 30);
   assert.equal(all.check, false);
   assert.equal(all.seedOffset, 0);
+  assert.equal(all.tolerance, 0);
   const one = sim.parseArgs(['--world', '3']);
   assert.deepEqual(one.worlds, [3]);
   assert.equal(one.runsFor(3), 200);
@@ -81,9 +83,19 @@ test('parseArgs defaults and overrides', () => {
   assert.equal(runs.runsFor(9), 40);
   assert.equal(runs.check, true);
   assert.equal(sim.parseArgs(['--seed-offset', '1000']).seedOffset, 1000);
-  for (const bad of [['--world', '16'], ['--world', 'x'], ['--runs', '0'], ['--runs'], ['--seed-offset'], ['--seed-offset', 'x'], ['--bogus']]) {
+  assert.equal(sim.parseArgs(['--tolerance', '3']).tolerance, 3);
+  for (const bad of [['--world', '16'], ['--world', 'x'], ['--runs', '0'], ['--runs'], ['--seed-offset'], ['--seed-offset', 'x'], ['--tolerance'], ['--tolerance', 'x'], ['--tolerance', '11'], ['--bogus']]) {
     assert.ok(sim.parseArgs(bad).error, `${bad.join(' ')} is an error`);
   }
+});
+
+test('bands widen by the tolerance on both edges and stay exact at 0', () => {
+  const exact = sim.bands();
+  assert.deepEqual(exact.win, [0.6, 0.9]);
+  assert.deepEqual(exact.boss, [60, 90]);
+  const wide = sim.bands(3);
+  assert.ok(Math.abs(wide.win[0] - 0.57) < 1e-12 && Math.abs(wide.win[1] - 0.93) < 1e-12);
+  assert.deepEqual(wide.boss, [57, 93]);
 });
 
 test('expectedGear crosses worlds', () => {

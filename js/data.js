@@ -15,14 +15,15 @@
     { id: 'special', name: 'Special', mult: 3.0, weight: 0.05, color: '#ffd84a' },
   ];
 
-  // Hero/enemy/weapon numbers and wave sizes are tuned with the balance simulator (tools/sim.js); worlds 1-5 were
-  // calibrated in the balance task (every cell of `npm run sim -- --world N --check` inside its band), worlds 6-15 follow.
+  // Hero/enemy/weapon numbers and wave sizes are tuned with the balance simulator (tools/sim.js); all 15
+  // worlds are calibrated (every cell of `npm run sim -- --world N --runs 300 --check` inside its band; the held-out
+  // seeds `--seed-offset 1000 --tolerance 3` too).
   const HEROES = [
     {
       id: 'lirel',
       name: 'Lirel',
       cls: 'light',
-      hp: 77,
+      hp: 83,
       speed: 260,
       armor: 0,
       ownWeapon: 'bow',
@@ -57,7 +58,7 @@
       id: 'rix',
       name: 'Rix',
       cls: 'light',
-      hp: 85,
+      hp: 84,
       speed: 275,
       armor: 0.02,
       ownWeapon: 'dagger',
@@ -79,9 +80,9 @@
       id: 'grokh',
       name: 'Grokh',
       cls: 'heavy',
-      hp: 98,
-      speed: 185,
-      armor: 0.1,
+      hp: 90,
+      speed: 190,
+      armor: 0.05,
       ownWeapon: 'axe',
       special: 'groundQuake',
       colors: { body: '#6b7a4a', head: '#c9a07a', cape: '#4a2f1a' },
@@ -113,19 +114,20 @@
     { id: 'goblin', name: 'Goblin', role: 'melee', attacks: ['melee'], hp: 30, damage: 25.25, speed: 190, windup: 0.5 },
     { id: 'wolf', name: 'Wolf', role: 'fast', attacks: ['melee'], hp: 30, damage: 11.5, speed: 310, windup: 0.45 },
     { id: 'mushroom', name: 'Mushroom', role: 'ranged', attacks: ['spore'], hp: 29, damage: 5.5, speed: 55, windup: 0.6, ranged: true },
-    { id: 'troll', name: 'Troll', role: 'boss', attacks: ['melee', 'slam', 'charge'], hp: 180, damage: 5.5, speed: 350, windup: 0.8 },
+    { id: 'troll', name: 'Troll', role: 'boss', attacks: ['melee', 'slam', 'charge'], hp: 180, damage: 4.5, speed: 350, windup: 0.8 },
     // The golem is slower than the troll and slams from phase 1.
-    { id: 'golem', name: 'Golem', role: 'boss', attacks: ['melee', 'slam', 'shockwave'], hp: 180, damage: 5.75, speed: 240, windup: 0.9 },
+    { id: 'golem', name: 'Golem', role: 'boss', attacks: ['melee', 'slam', 'shockwave'], hp: 180, damage: 5.2, speed: 240, windup: 0.9 },
     // The sorcerer keeps its distance (ranged) and its blink and meteor start in phase 2 (bosses.js); the beast is as
-    // fast as the troll and quicker to strike. The sorcerer walks very slowly (40 px/s): a melee hero can only fight it if
-    // it cannot outrun him, so it holds its ground and blinks (a melee hero's kill time was 100+ s when it retreated at 200).
-    { id: 'sorcerer', name: 'Sorcerer', role: 'boss', attacks: ['volley', 'meteor'], hp: 180, damage: 5.5, speed: 40, windup: 0.7, ranged: true },
-    { id: 'beast', name: 'Beast', role: 'boss', attacks: ['melee', 'pounce', 'charge'], hp: 180, damage: 5.5, speed: 360, windup: 0.6 },
+    // fast as the troll and quicker to strike. The sorcerer walks slowly (40 px/s): a melee hero's kill time passes the
+    // 90 s limit above ~55 px/s (100+ s at 200), so it holds its ground and blinks. Its danger is the meteor (hits every hero
+    // alike) more than the volley (hits melee heroes, who stand where the bolts leave), see bosses.js; the windup is long.
+    { id: 'sorcerer', name: 'Sorcerer', role: 'boss', attacks: ['volley', 'meteor'], hp: 180, damage: 5.8, speed: 40, windup: 0.8, ranged: true },
+    { id: 'beast', name: 'Beast', role: 'boss', attacks: ['melee', 'pounce', 'charge'], hp: 180, damage: 5.2, speed: 360, windup: 0.6 },
     // The new archetypes (worlds 1-5 tuned): the skeleton is a slightly sturdier, slower-hitting,
     // longer-reaching goblin; the imp a mushroom that blinks away; the bat a lighter, quicker wolf that hovers.
     { id: 'skeleton', name: 'Skeleton', role: 'melee', attacks: ['melee'], hp: 31.5, damage: 26, speed: 185, windup: 0.6 },
     { id: 'imp', name: 'Imp', role: 'ranged', attacks: ['ember'], hp: 28, damage: 4.5, speed: 60, windup: 0.55, ranged: true, blink: true },
-    { id: 'bat', name: 'Bat', role: 'fast', attacks: ['melee'], hp: 28, damage: 6.5, speed: 320, windup: 0.45, flying: true },
+    { id: 'bat', name: 'Bat', role: 'fast', attacks: ['melee'], hp: 28, damage: 8.2, speed: 320, windup: 0.45, flying: true },
   ];
 
   // Log-linear scaling (see docs/superpowers/specs/2026-11-29-fifteen-worlds-design.md): every player upgrade
@@ -136,11 +138,15 @@
     MAX_LEVEL: 60, // hero and weapon
     HERO_LEVEL_GROWTH: 1.08, // hero hp and damage per level
     WEAPON_LEVEL_GROWTH: 1.1, // weapon damage per level
-    HERO_COST_BASE: 70, // upgradeCost = round(base * COST_GROWTH^level)
-    WEAPON_COST_BASE: 60,
+    // upgradeCost = round(base * COST_GROWTH^level). The bases make one world's coins pay for exactly LEVELS_PER_WORLD
+    // upgrade pairs (coins per world / pair cost = 1): the expected player then sits on 3(w-1) hero and weapon levels in
+    // every world, so no world drifts easy or hard (with 70 / 60 the first worlds ran 0.5-1 pair behind and the later
+    // ones 2-4 hero levels ahead of their weapons).
+    HERO_COST_BASE: 83,
+    WEAPON_COST_BASE: 71,
     COST_GROWTH: 1.12,
     LEVELS_PER_WORLD: 3, // expected player upgrade levels gained per world
-    WORLD_LEVEL_OFFSET: 1, // extra enemy levels per world beyond the first (tunable)
+    WORLD_LEVEL_OFFSET: 0.4, // extra enemy levels per world beyond the first (tunable; 0.1 is about 2 win points)
     COIN_BASE: 40,
     ENEMY_LEVEL_GROWTH: 1.25, // per stage within a world
     BOSS_COIN_MULT: 3,

@@ -733,7 +733,7 @@ test(WAVES_TEST, () => {
   assert.equal(boss.enemies[0].type, 'troll');
   assert.equal(boss.enemies[0].phase, 1);
   assert.equal(boss.enemies[0].bossId, 'troll');
-  assert.equal(boss.enemies[0].maxHp, rules.enemyStats(data.ENEMIES[3], 5, 1).hp);
+  assert.equal(boss.enemies[0].maxHp, rules.enemyStats(data.ENEMIES[3], 5, 1).hp * data.BOSSES[0].hpMult);
   boss.enemies[0].hp = 0;
   run(boss, 1);
   assert.equal(boss.status, 'won');
@@ -1238,7 +1238,8 @@ test('summons arrive at each phase change, die with the boss, and the level is t
   boss.hp = boss.maxHp * 0.5;
   run(b, 0.3);
   assert.equal(boss.phase, 2);
-  assert.equal(minions().length, 2);
+  const perPhase = data.BOSSES.find((r) => r.id === 'graveTroll').summon.count;
+  assert.equal(minions().length, perPhase);
   for (const m of minions()) {
     assert.equal(m.type, 'skeleton');
     assert.equal(m.phase, undefined, 'a minion is a normal enemy');
@@ -1253,8 +1254,8 @@ test('summons arrive at each phase change, die with the boss, and the level is t
   boss.hp = boss.maxHp * 0.3;
   run(b, 0.3);
   assert.equal(boss.phase, 3);
-  assert.equal(minions().length, 4);
-  const late = minions().slice(2);
+  assert.equal(minions().length, perPhase * 2);
+  const late = minions().slice(perPhase);
   for (const m of late) assert.ok(m.x < TUNING.ARENA_W / 2 && Math.abs(m.x - hero.x) >= TUNING.SPAWN_MIN_GAP);
   // kill one minion by hand: it stays dead, the rest live on
   late[0].hp = 0;
@@ -1263,7 +1264,7 @@ test('summons arrive at each phase change, die with the boss, and the level is t
   boss.hp = 0;
   const ev = run(b, 1);
   assert.equal(minions().filter((m) => m.state !== 'dead').length, 0, 'minions die with the boss');
-  assert.equal(count(ev, 'enemyDead'), 4, 'the boss and the three living minions');
+  assert.equal(count(ev, 'enemyDead'), 2 * perPhase, 'the boss and all living minions (one was killed by hand)');
   assert.equal(b.status, 'won');
   assert.equal(b.coinsEarned, rules.levelCoins(5, 8));
 });

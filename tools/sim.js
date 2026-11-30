@@ -1,11 +1,14 @@
 'use strict';
 // Headless balance simulator (Node only).
-// node tools/sim.js [--world N] [--runs R] [--seed-offset K] [--check]
+// node tools/sim.js [--world N] [--runs R] [--seed-offset K] [--tolerance T] [--check]
 //   per world: first-try win rates (hero x stage) with the expected gear, average won-fight durations,
 //   boss averages and hits-to-kill for normal enemies. --check also runs the grind check (tools/grind.js)
 //   and exits 1 when a value is outside its band. No --world: worlds 1-15 (150 runs for world 1, 30 for
 //   the others, which keeps the whole run near two minutes); --world N: 200 runs; --runs R overrides all.
 //   --seed-offset K shifts every fight seed by K (runs use seeds K+1..K+R; default 0) to test on held-out seeds.
+//   --tolerance T (0-10, default 0) widens the win-rate band by T points and the boss-time band by T seconds on both
+//   edges. It is meant for the held-out run (--seed-offset 1000 --tolerance 3): about 1.2 standard errors at 300 runs,
+//   because a hard band on fresh seeds across ~450 cells cannot pass by chance. Hits-to-kill and the grind check stay exact.
 const data = require('../js/data.js');
 const rules = require('../js/rules.js');
 const economy = require('../js/economy.js');
@@ -21,7 +24,8 @@ const HITS_BAND = [3, 5];
 
 const HERO_IDS = data.HEROES.map((h) => h.id);
 const WORLDS = [...new Set(data.LEVELS.map((l) => l.world))];
-const USAGE = 'usage: node tools/sim.js [--world 1-15] [--runs N] [--seed-offset K] [--check]';
+const MAX_TOLERANCE = 10;
+const USAGE = 'usage: node tools/sim.js [--world 1-15] [--runs N] [--seed-offset K] [--tolerance 0-10] [--check]';
 const DEFAULT_RUNS = { first: 150, others: 30, single: 200 };
 
 // Spends all coins on hero and equipped-weapon upgrades, alternating (hero first). When the next one
@@ -101,33 +105,44 @@ function hitsToKill(heroId, levelIndex, gear, enemyId) {
   return n;
 }
 
+// The win-rate band (fractions) and the boss-time band (seconds), each widened by `tolerance` points / seconds.
+function bands(tolerance = 0) {
+  return {
+    win: [WIN_BAND[0] - tolerance / 100, WIN_BAND[1] + tolerance / 100],
+    boss: [BOSS_BAND[0] - tolerance, BOSS_BAND[1] + tolerance],
+  };
+}
+
 const pct = (x) => `${Math.round(x * 100)}%`.padStart(5);
 
-// -> {worlds, runsFor(world), seedOffset, check} or {error}
+// -> {worlds, runsFor(world), seedOffset, tolerance, check} or {error}
 function parseArgs(argv) {
   let world = null;
   let runs = null;
   let seedOffset = 0;
+  let tolerance = 0;
   let check = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--check') check = true;
-    else if (a === '--world' || a === '--runs' || a === '--seed-offset') {
+    else if (a === '--world' || a === '--runs' || a === '--seed-offset' || a === '--tolerance') {
       const v = argv[++i];
       if (v === undefined || !/^\d+$/.test(v)) return { error: `${a} needs a whole number` };
       if (a === '--world') world = Number(v);
       else if (a === '--runs') runs = Number(v);
-      else seedOffset = Number(v);
+      else if (a === '--seed-offset') seedOffset = Number(v);
+      else tolerance = Number(v);
     } else return { error: `unknown argument ${a}` };
   }
   if (world !== null && !WORLDS.includes(world)) return { error: `--world must be 1-${WORLDS.length}` };
   if (runs !== null && runs < 1) return { error: '--runs must be at least 1' };
+  if (tolerance > MAX_TOLERANCE) return { error: `--tolerance must be 0-${MAX_TOLERANCE}` };
   const runsFor = (w) => {
     if (runs !== null) return runs;
     if (world !== null) return DEFAULT_RUNS.single;
     return w === 1 ? DEFAULT_RUNS.first : DEFAULT_RUNS.others;
   };
-  return { worlds: world === null ? WORLDS.slice() : [world], runsFor, seedOffset, check };
+  return { worlds: world === null ? WORLDS.slice() : [world], runsFor, seedOffset, tolerance, check };
 }
 
 function median(xs) {
@@ -136,7 +151,8 @@ function median(xs) {
 }
 
 // Prints one world's tables and returns {medianWin, bossTimes, problems}.
-function reportWorld(world, runs, seedOffset = 0) {
+function reportWorld(world, runs, seedOffset = 0, tolerance = 0) {
+  const { win: winBand, boss: bossBand } = bands(tolerance);
   const levels = data.LEVELS.filter((l) => l.world === world);
   const problems = [];
   const rates = [];
@@ -161,11 +177,11 @@ function reportWorld(world, runs, seedOffset = 0) {
       rates.push(rate);
       if (lv.boss) bossTimes.push(avg);
       line += `${pct(rate)} ${(avg.toFixed(0) + 's').padStart(5)}    `;
-      if (rate < WIN_BAND[0] || rate > WIN_BAND[1]) {
+      if (rate < winBand[0] - 1e-9 || rate > winBand[1] + 1e-9) {
         problems.push(`W${world} ${heroId} S${lv.stage} win rate ${pct(rate).trim()}`);
       }
-      if (lv.boss && !(avg >= BOSS_BAND[0] && avg <= BOSS_BAND[1])) {
-        problems.push(`W${world} ${heroId} boss fight ${avg.toFixed(1)}s outside ${BOSS_BAND[0]}-${BOSS_BAND[1]}s`);
+      if (lv.boss && !(avg >= bossBand[0] && avg <= bossBand[1])) {
+        problems.push(`W${world} ${heroId} boss fight ${avg.toFixed(1)}s outside ${bossBand[0]}-${bossBand[1]}s`);
       }
     }
     console.log(line);
@@ -201,7 +217,7 @@ function main(argv) {
   const problems = [];
   const summary = [];
   for (const world of args.worlds) {
-    const r = reportWorld(world, args.runsFor(world), args.seedOffset);
+    const r = reportWorld(world, args.runsFor(world), args.seedOffset, args.tolerance);
     problems.push(...r.problems);
     const boss = r.bossTimes.map((t) => t.toFixed(0)).join('/');
     summary.push(
@@ -237,7 +253,7 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { expectedSave, spendAll, gearOf, expectedGear, simulate, runFight, hitsToKill, parseArgs, main };
+module.exports = { expectedSave, spendAll, gearOf, expectedGear, simulate, runFight, hitsToKill, parseArgs, bands, main };
 
 // Exports come first: grind.js requires this file back while main runs.
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

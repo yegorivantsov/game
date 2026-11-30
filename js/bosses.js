@@ -36,10 +36,10 @@
     VOLLEY_SPEED: 420,
     VOLLEY_RANGE: 800,
     VOLLEY_Y: 30, // a hero higher than this + the projectile radius jumps the bolt
-    VOLLEY_MULT: 0.4,
+    VOLLEY_MULT: 0.15,
     METEOR_CHANCE: 0.4, // in phase 2+, of the sorcerer's attacks
     METEOR_RADIUS: 120, // hits any hero within this of the target spot, however high he is
-    METEOR_MULT: 1.6,
+    METEOR_MULT: 2.2,
     METEOR_WINDUP_MULT: 1.4, // slow enough to walk out of the circle
     // beast: a leap onto the hero's spot (fixed when the windup starts), troll-style charges from phase 2
     POUNCE_MIN: 250,
