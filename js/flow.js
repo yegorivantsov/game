@@ -68,8 +68,24 @@
     if (!isObj(save.progress)) save.progress = { highestLevel: 1, deaths: {}, complete: false };
     save.progress.highestLevel = clampInt(save.progress.highestLevel, 1, LEVELS.length, 1);
     if (!isObj(save.progress.deaths)) save.progress.deaths = {};
+    // Only real levels with whole, non-negative counts: a stray key or a "x" / -50 would turn into NaN or a damage bonus.
+    for (const [key, count] of Object.entries(save.progress.deaths)) {
+      const index = Number(key);
+      if (!(Number.isInteger(index) && index >= 1 && index <= LEVELS.length && String(index) === key && Number.isInteger(count) && count >= 0)) {
+        delete save.progress.deaths[key];
+      }
+    }
     save.progress.complete = save.progress.complete === true;
     return { save, repaired: JSON.stringify(save) !== before };
+  }
+
+  // The title-screen notice for a save that was just upgraded from v1. A v1 save at level 5 sits right at the World 1
+  // boss, so World 2 stays locked until the Ancient Troll falls (the migration keeps progress as it was): say so.
+  function migrationNotice(save) {
+    const text = 'Your saved game was updated for the 15 worlds.';
+    const boss = bossName(rules.levelIndexOf(1, rules.STAGES_PER_WORLD));
+    const stuck = save.progress.highestLevel === rules.levelIndexOf(1, rules.STAGES_PER_WORLD) && boss;
+    return { text: stuck ? `${text} Beat the ${boss} to open World 2!` : text, good: true };
   }
 
   // Reads and parses the stored save: { raw } on success, { error } when storage throws or the text is not JSON,
@@ -311,6 +327,7 @@
 
   SH.flow = {
     repairSave,
+    migrationNotice,
     saveProblem,
     storedVersion,
     recoveryPlan,

@@ -7,7 +7,7 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 
 const SIM = path.join(__dirname, 'sim.js');
-const WORLDS = 15;
+const WORLDS = require('../js/data.js').WORLDS.length;
 const extra = process.argv.slice(2);
 const started = Date.now();
 const failed = [];

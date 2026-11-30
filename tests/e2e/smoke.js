@@ -310,7 +310,8 @@ async function scenarioMigration(browser) {
   check(m.version === 2, `the loaded save should be version 2 (got ${m.version})`);
   check(m.highest === 5 && m.deaths5 === 2, `progress should survive (highest ${m.highest}, deaths[5] ${m.deaths5})`);
   check(m.weapon === 'w7', `the equipped weapon should survive (got ${m.weapon})`);
-  check(Boolean(m.notice), 'a migrated save should show a notice');
+  const TROLL = 'Your saved game was updated for the 15 worlds. Beat the Ancient Troll to open World 2!';
+  check(m.notice && m.notice.text === TROLL && m.notice.good === true, `a v1 save at level 5 should show the troll notice, got ${JSON.stringify(m.notice)}`);
   await checkNotBlank(page, 'the title screen after a migration');
   await shot(page, '8-migrated-title');
   // Nothing is written until the first player action ...
@@ -388,6 +389,11 @@ async function scenarioWorlds(browser) {
   await page.waitForFunction(() => window.SH.app.screen === 'card', null, { timeout: 3000 });
   await sleep(700); // let the title card animate in
   await shot(page, '11-world-card');
+  // A blurred window holds the card (it would start a battle nobody sees); focus lets it run out.
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await sleep(2200); // longer than the card's own 1.8 s
+  check((await state(page)).screen === 'card', 'the title card must wait while the window is blurred');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.waitForFunction(() => window.SH.app.screen === 'battle' && window.SH.app.battle, null, { timeout: 5000 });
   const b = await page.evaluate(() => ({ level: window.SH.app.battle.levelIndex, world: window.SH.app.battle.world }));
   check(b.level === 6 && b.world === 2, `Next world should start level 6 in world 2 (got level ${b.level}, world ${b.world})`);

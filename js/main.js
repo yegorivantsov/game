@@ -101,7 +101,7 @@
     }
     app.save = SH.save.defaultSave();
     resetView();
-    app.notice = notice;
+    app.notice = { text: notice, good: false };
     go('title');
   }
 
@@ -118,9 +118,9 @@
     app.save = r.save;
     // The first persist() replaces a damaged/repaired/migrated stored save: keep the original under the backup key.
     backupRaw = flow.backupCandidate(problem, r.repaired || migrated, raw);
-    if (problem) app.notice = 'The saved game was unreadable, so a new one was started.';
-    else if (migrated) app.notice = 'Your saved game was updated for the 15 worlds.';
-    else if (r.repaired) app.notice = 'Some damaged save data was repaired.';
+    if (problem) app.notice = { text: 'The saved game was unreadable, so a new one was started.', good: false };
+    else if (migrated) app.notice = flow.migrationNotice(app.save);
+    else if (r.repaired) app.notice = { text: 'Some damaged save data was repaired.', good: false };
     audio.setMuted(app.save.muted);
     app.muted = audio.muted;
     A.select(Math.min(app.save.progress.highestLevel, flow.lastLevel()));
@@ -267,13 +267,17 @@
   });
 
   // A blurred or hidden page never sees the key releases: pause and forget every held key.
+  // The title card also waits while the window is away (it would start a battle nobody sees).
   function onLeave() {
     pauseBattle();
+    A.holdCard();
     clearKeys();
   }
   window.addEventListener('blur', onLeave);
+  window.addEventListener('focus', () => A.releaseCard());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) onLeave();
+    else if (document.hasFocus()) A.releaseCard();
     lastTs = null;
   });
 

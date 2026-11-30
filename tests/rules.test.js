@@ -97,6 +97,9 @@ test('mercyMultiplier', () => {
   assert.ok(Math.abs(rules.mercyMultiplier(2) - 0.8) < 1e-9);
   assert.equal(rules.mercyMultiplier(5), 0.7);
   assert.equal(rules.mercyMultiplier(50), 0.7);
+  for (const bad of ['x', -50, NaN, Infinity, -Infinity, undefined, null, {}]) {
+    assert.equal(rules.mercyMultiplier(bad), 1, String(bad));
+  }
 });
 
 test('rollChest', () => {

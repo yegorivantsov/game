@@ -87,7 +87,8 @@
   }
 
   function mercyMultiplier(deaths) {
-    return Math.max(ECONOMY.MERCY_FLOOR, 1 - ECONOMY.MERCY_STEP * deaths);
+    const n = Number.isFinite(deaths) && deaths > 0 ? deaths : 0; // junk or negative input counts as no deaths
+    return Math.max(ECONOMY.MERCY_FLOOR, 1 - ECONOMY.MERCY_STEP * n);
   }
 
   // rng() returns [0, 1). pity = chests opened since the last Epic+.

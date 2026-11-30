@@ -55,7 +55,8 @@ the same share of an upgrade in world 2 and world 15, and the numbers stay reada
   indices 1-5, so v1 progress and death counters stay valid as they are.
 - Waves come from one template: world 1's tuned waves written with role slots (melee / fast / ranged). A world's
   roster fills the slots; worlds with an `extra` enemy swap one melee enemy for it in wave 3 of stages 3 and 4.
-  World 1 generates exactly today's waves.
+  The template is world 1's tuned waves: stage 1 has three waves of [4 melee], [6 melee, 2 fast, 2 ranged],
+  [2 melee, 1 fast, 7 ranged]; stages 2-4 are thinner (see `WAVE_TEMPLATE` in `js/worlds.js`, the single source).
 
 | # | World | Look (palette hint) | Melee / fast / ranged (+extra) | Boss (archetype, tuned twists: speed, cooldown, hp, summons) |
 |---|---|---|---|---|
@@ -94,7 +95,7 @@ the same share of an upgrade in world 2 and world 15, and the numbers stay reada
 New heroes use names from the family's original "planned" list: **Rix** (light, daggers, *Shadow Step*: blink
 behind the nearest enemy within reach and strike hard), **Alda** (medium, spear, *Whirlwind*: hits everything around
 her and knocks it back), **Grokh** (heavy, axe, *Ground Quake*: shockwave hitting grounded enemies on both sides).
-Weapons gain a per-type attack cooldown (dagger fast, axe slow, the old three keep 0.28 s); spear has long melee reach.
+Weapons gain a per-type attack cooldown (sword 0.25 s, bow 0.26 s, staff 0.28 s; dagger 0.21 s fastest, spear 0.29 s, axe 0.33 s slowest; the tuned values are in `WEAPONS`); spear has long melee reach.
 **All 6 heroes are unlocked from the start** (the request is "more weapons", a coin gate would only delay it); old
 saves get them and a Normal starter weapon of each new type on load. Class order holds: hp light < medium < heavy,
 speed the reverse, two heroes per class.

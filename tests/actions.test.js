@@ -215,3 +215,31 @@ test('the reward chest sound and the confirm guard restart when the chest opens'
   assert.equal(app.result.doneSeen, true);
   assert.equal(app.enteredAt, 10);
 });
+
+test('a blurred window holds the title card; focus resumes its timer; a click still starts it', () => {
+  const { app, A } = setup(12);
+  app.clock = 5;
+  A.startBattle(6);
+  app.clock = 6;
+  A.holdCard(); // window lost focus
+  app.clock = 5 + flow.CARD_TIME + 10;
+  A.tick();
+  assert.equal(app.screen, 'card', 'no auto-start while held');
+  A.releaseCard(); // focus is back: the card gets the time it still had (0.8 s)
+  app.clock += 0.5;
+  A.tick();
+  assert.equal(app.screen, 'card');
+  app.clock += 0.4;
+  A.tick();
+  assert.equal(app.screen, 'battle');
+  assert.equal(app.battle.levelIndex, 6);
+
+  const b = setup(12);
+  b.app.clock = 1;
+  b.A.startBattle(6);
+  b.A.holdCard();
+  b.A.act('cardgo'); // a click starts it even while held
+  assert.equal(b.app.screen, 'battle');
+  b.A.holdCard(); // no card: harmless
+  b.A.releaseCard();
+});

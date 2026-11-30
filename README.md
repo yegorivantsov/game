@@ -25,7 +25,8 @@
 
 - На карте в хабе выбирается мир (чипы 1-15) и уровень. Новый мир открывается, когда побеждён босс предыдущего.
 - Первый уровень мира начинается с титульной карточки мира (название, босс, рекомендуемый уровень героя); она запускает бой сама
-  через пару секунд, а Enter или щелчок запускают сразу.
+  через пару секунд; щелчок мышью запускает бой сразу, а Enter срабатывает через 0,7 с после появления карточки.
+  Пока окно браузера не в фокусе, карточка ждёт.
 - За победу на уровне 1-4 даётся сундук с вещью, за босса: оружие своего типа у выбранного героя, не хуже гарантированной редкости мира
   (Rare в мирах 1-3, дальше на ступень выше каждые 3 мира, не выше Mythic).
 - Первая победа над боссом показывает экран «Мир пройден» с кнопкой «Next world», она ведёт на карточку следующего мира.
@@ -113,7 +114,7 @@ npm run e2e                             # дымовой тест в брауз�
   и одна строка в `BOSSES` в том же порядке (`bossRow(id, name, archetype, tint, twist)`; тип босса один из `troll`, `golem`, `sorcerer`, `beast`).
   Уровни генерируются сами. Затем проверьте `tests/data.test.js` (число миров и `TUNED_TWISTS` держат точные значения) и прогоните баланс:
   `npm run sim -- --world N --runs 300 --check`, потом `npm run sim:balance`.
-- Герой: добавьте запись в `HEROES` (`id`, `name`, `hp`, `speed`, `armor`, `ownWeapon`, `special`, `colors`).
+- Герой: добавьте запись в `HEROES` (`id`, `name`, `cls` (`light`, `medium` или `heavy`: два героя каждого класса, hp растёт от лёгкого к тяжёлому, скорость наоборот), `hp`, `speed`, `armor`, `ownWeapon`, `special`, `colors`).
   Обязательно добавьте рисунок в таблицу `GEAR` в `js/sprites_heroes.js` с тем же `id`; без неё отрисовка упадёт
   (тест в `tests/art.test.js` это поймает).
   Новый `special` нужно реализовать в `js/specials.js` (функция `use` и имя в `NAMES`) и нарисовать в `SPECIAL_ART` (`js/sprites_heroes.js`).
@@ -140,8 +141,8 @@ no build step). It is a demo of a bigger game: 15 worlds, 6 heroes, 6 weapon typ
   skins, hero and weapon upgrades.
 
 **World flow:** pick a world (chips 1-15) and a level on the hub map; a world opens when the previous world's boss is beaten. Stage 1 of
-a world opens with a world title card (name, boss, recommended hero level); it starts the battle by itself after a moment, Enter or a click
-starts it at once. A regular win gives coins and a chest item; a boss gives a weapon of the selected hero's own type, at least the world's
+a world opens with a world title card (name, boss, recommended hero level); it starts the battle by itself after a moment (and waits while the window is out of focus); a click starts it at once,
+Enter works 0.7 s after the card appears. A regular win gives coins and a chest item; a boss gives a weapon of the selected hero's own type, at least the world's
 rarity floor (Rare in worlds 1-3, one step up every 3 worlds, capped at Mythic). The first win over a boss shows the world-complete screen with
 a "Next world" button that leads to the next world's title card; beating the Shadow Lord in world 15 shows "The End", after which every level can
 be replayed. **Replaying levels for coins** is the way to keep up: coins grow with the world, so replay earlier levels, buy chests and upgrade
@@ -187,7 +188,7 @@ the loop), `tools/` (simulator, bot, grind check, strict balance run) and `tests
   `BOSSES` row in the same order (`bossRow(id, name, archetype, tint, twist)`, archetype one of `troll`, `golem`, `sorcerer`, `beast`). The levels are
   generated. Then update `tests/data.test.js` (the world count and `TUNED_TWISTS` hold exact values) and run
   `npm run sim -- --world N --runs 300 --check`, then `npm run sim:balance`.
-- *A hero:* a `HEROES` row, a `GEAR` entry in `js/sprites_heroes.js` with the same id, and for a new special move code in `js/specials.js` (`use` and `NAMES`)
+- *A hero:* a `HEROES` row (`id`, `name`, `cls` = `light` | `medium` | `heavy`: two heroes per class, hp rises and speed falls from light to heavy, `hp`, `speed`, `armor`, `ownWeapon`, `special`, `colors`), a `GEAR` entry in `js/sprites_heroes.js` with the same id, and for a new special move code in `js/specials.js` (`use` and `NAMES`)
   plus a `SPECIAL_ART` entry.
 - *A weapon type:* a `WEAPONS` row and a `WEAPON_ART` entry in `js/sprites_heroes.js`.
 - *An enemy:* an `ENEMIES` row, an `ENEMY_ART` entry in `js/sprites.js` (or `js/art.js`) and `TUNING` entries (`ENEMY_BODY`, `ENEMY_REACH`,

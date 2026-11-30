@@ -252,6 +252,7 @@
     function tick() {
       if (app.screen === 'card') {
         if (!app.card) return go('hub');
+        if (app.card.held) return; // the window lost focus: the card waits (a click or Enter still starts it)
         if (app.clock - app.card.t0 >= flow.CARD_TIME - 1e-9) beginBattle(app.card.levelIndex);
       } else if (app.screen === 'result' || app.screen === 'reveal') {
         const holder = app.screen === 'result' ? app.result : app.reveal;
@@ -266,7 +267,19 @@
       }
     }
 
-    return { act, activate, back, tick, select, startBattle, beginBattle, finishBattle };
+    // The window lost focus: freeze the title card's timer. On focus it continues with the time it had left.
+    function holdCard() {
+      if (app.card && !app.card.held) app.card.held = app.clock;
+    }
+
+    function releaseCard() {
+      if (app.card && app.card.held) {
+        app.card.t0 += app.clock - app.card.held;
+        delete app.card.held;
+      }
+    }
+
+    return { holdCard, releaseCard, act, activate, back, tick, select, startBattle, beginBattle, finishBattle };
   }
 
   SH.actions = { create, WHY, worldWhy };

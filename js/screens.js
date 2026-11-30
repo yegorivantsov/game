@@ -24,6 +24,7 @@
   const CHEST_SCALE = 1.35;
   const heroNow = (s) => heroLevel(s, s.selectedHero);
   const CHEST_Y = 510; // where the opening chest sits on the result / reveal screens
+  const CELEBRATE_LIFT = 24; // a world / end result lifts the chest so its "complete" line below does not overlap it
   const ease = (k) => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
 
   // ---------- title / hero select ----------
@@ -55,7 +56,7 @@
       text(ctx, 'SHARD HEROES', W / 2, 96, { size: 82, align: 'center', color: C.gold });
       text(ctx, 'Boss Rush  -  15 worlds, 6 heroes', W / 2, 160, { size: 26, align: 'center' });
       text(ctx, 'Choose your hero', W / 2, 214, { size: 28, align: 'center', color: C.text });
-      if (app.notice) text(ctx, app.notice, W / 2, 628, { size: 22, align: 'center', color: C.bad });
+      if (app.notice) text(ctx, app.notice.text, W / 2, 628, { size: 22, align: 'center', color: app.notice.good ? C.good : C.bad, maxW: W - 60 });
       text(ctx, 'Left / Right + Enter, or click a hero.   M: sound', W / 2, 686, { size: 20, align: 'center', color: C.dim });
     };
     return { items, def: `titlehero:${app.save.selectedHero}`, decor };
@@ -217,7 +218,7 @@
         if (r.kind === 'end') drawTheEnd(ctx, t);
         else text(ctx, lv && lv.boss ? `${flow.bossName(r.levelIndex)} defeated!` : 'Victory!', W / 2, 62, { size: 56, align: 'center', color: C.gold });
         text(ctx, `Level ${lv.world}-${lv.stage} cleared   +${r.coins} coins`, W / 2, 118, { size: 28, align: 'center', color: C.good });
-        if (r.item) drawReveal(ctx, r.item, elapsed, W / 2, CHEST_Y, t);
+        if (r.item) drawReveal(ctx, r.item, elapsed, W / 2, r.kind === 'level' ? CHEST_Y : CHEST_Y - CELEBRATE_LIFT, t);
         if (revealDone(elapsed) && r.kind !== 'level') {
           const done = r.kind === 'end' ? 'All 15 worlds complete! You can replay any level.' : `World ${lv.world} complete!`;
           text(ctx, done, W / 2, 568, { size: 26, align: 'center', color: C.gold });
@@ -305,8 +306,10 @@
     text(ctx, 'THE END', W / 2, 60, { size: 84, align: 'center', color: C.gold });
     ctx.save();
     ctx.fillStyle = '#fff1c4';
+    // Three sparkles on each side of the item panel (x 410-870): none of them sits on the panel.
     for (let i = 0; i < 6; i++) {
-      const x = W / 2 + (i - 2.5) * 120 + Math.sin(t * 2 + i) * 6;
+      const side = i < 3 ? -1 : 1;
+      const x = W / 2 + side * (290 + (i % 3) * 110) + Math.sin(t * 2 + i) * 6;
       const y = 152 + Math.cos(t * 3 + i * 2) * 4;
       ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 4 + i * 1.7);
       ctx.fillRect(x - 2, y - 8, 4, 16);

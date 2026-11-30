@@ -445,3 +445,48 @@ test('canStart: only an existing unlocked level may start', () => {
   assert.equal(flow.canStart(s, 0), false);
   assert.equal(flow.canStart(s, '5'), false);
 });
+
+test('repairSave keeps only deaths for real levels with whole non-negative counts', () => {
+  const s = fresh();
+  s.progress.deaths = { 5: 2, 7: 'x', 9: -50, 11: 1.5, 12: Infinity, 0: 3, 76: 1, abc: 2, 13: 0 };
+  const r = flow.repairSave(s);
+  assert.equal(r.repaired, true);
+  assert.deepEqual(s.progress.deaths, { 5: 2, 13: 0 });
+  const ok = fresh();
+  ok.progress.deaths = { 5: 2, 75: 1 };
+  assert.equal(flow.repairSave(ok).repaired, false);
+});
+
+test('bad deaths never make enemies hit harder or NaN', () => {
+  const s = fresh();
+  s.progress.highestLevel = 20;
+  s.progress.deaths = { 5: 'x', 6: -50 };
+  flow.repairSave(s);
+  for (const i of [5, 6]) assert.ok(flow.battleOptions(s, i, 1).opts.deaths === 0);
+  // even unrepaired input is safe
+  const bad = fresh();
+  bad.progress.highestLevel = 20;
+  bad.progress.deaths = { 5: 'x', 6: -50 };
+  for (const i of [5, 6]) {
+    const m = require('../js/rules.js').mercyMultiplier(flow.deathsOn(bad, i));
+    assert.ok(Number.isFinite(m) && m <= 1, `level ${i}: ${m}`);
+  }
+});
+
+test('migrationNotice names the Ancient Troll only for a v1 save stuck before World 2', () => {
+  const plain = 'Your saved game was updated for the 15 worlds.';
+  const troll = `${plain} Beat the Ancient Troll to open World 2!`;
+  const at = (h) => {
+    const s = fresh();
+    s.progress.highestLevel = h;
+    return flow.migrationNotice(s);
+  };
+  assert.deepEqual(at(5), { text: troll, good: true });
+  for (const h of [1, 3, 4, 6, 40, 75]) assert.deepEqual(at(h), { text: plain, good: true }, String(h));
+});
+
+test('migrationNotice follows the data: the World 1 boss name', () => {
+  const s = fresh();
+  s.progress.highestLevel = 5;
+  assert.ok(flow.migrationNotice(s).text.includes(flow.bossName(5)));
+});

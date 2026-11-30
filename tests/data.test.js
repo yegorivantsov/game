@@ -232,10 +232,11 @@ test('every weapon type has an attack cooldown and the new types are melee', () 
   assert.equal(w('dagger').name, 'Daggers');
 });
 
-// Each boss row's twists (speed x, cooldown x, summons) as tuned by the balance tasks. The spec table named
-// a different set (summons of 2, speed 1.2-1.25 beasts and trolls, cooldown 0.85-0.9); the balance sim could not keep
-// every hero's win rate in band with those, so the numbers below are what the sim approved (hpMult is a pure tuning
-// knob and is only checked against its 0.8-1.25 limit). A boss that nobody tuned would fail the sim, not this test.
+// Each boss row's twists (speed x, cooldown x, summons) as tuned by the balance tasks. The first draft of the spec
+// table named a different set (summons of 2, speed 1.2-1.25 beasts and trolls, cooldown 0.85-0.9); the balance sim
+// could not keep every hero's win rate in band with those, so the spec's world table now lists the set below, which
+// is what the sim approved (hpMult is a pure tuning knob and is only checked against its 0.8-1.25 limit). A boss that
+// nobody tuned would fail the sim, not this test.
 // Keep it equal to the boss column of the world table in docs/superpowers/specs/2026-11-29-fifteen-worlds-design.md.
 const TUNED_TWISTS = {
   troll: [1.4, 1, null],
