@@ -258,15 +258,179 @@ async function scenarioSkinFps(browser) {
   await page.context().close();
 }
 
+// The Task 2 v1 save (one world, 3 heroes), same literal as tests/save.test.js.
+const V1_SAVE = {
+  version: 1,
+  coins: 345,
+  heroes: { lirel: { level: 4 }, merlon: { level: 0 }, bronn: { level: 2 } },
+  unlocked: ['lirel', 'merlon', 'bronn'],
+  selectedHero: 'bronn',
+  weapons: [
+    { uid: 'w1', type: 'sword', rarity: 0, level: 0, stones: [] },
+    { uid: 'w2', type: 'bow', rarity: 0, level: 0, stones: [] },
+    { uid: 'w3', type: 'staff', rarity: 0, level: 0, stones: [] },
+    { uid: 'w7', type: 'bow', rarity: 4, level: 5, stones: ['s8'] },
+  ],
+  stones: [{ uid: 's8', stat: 'damage', rarity: 3 }],
+  skins: [{ uid: 'k9', rarity: 2 }],
+  equippedSkin: 'k9',
+  equippedWeapon: 'w7',
+  progress: { highestLevel: 5, deaths: { 5: 2 } },
+  pity: 4,
+  muted: true,
+  nextUid: 10,
+};
+
+// A v1 save from the demo is upgraded to v2 without losing anything; the raw v1 string is kept as a backup
+// from the first player action on.
+async function scenarioMigration(browser) {
+  const BACKUP = `${KEY}.backup`;
+  const raw = JSON.stringify(V1_SAVE);
+  const page = await openPage(browser);
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, raw]);
+  await page.reload();
+  await page.waitForFunction(() => window.SH && window.SH.app);
+  await sleep(300);
+  const m = await page.evaluate(() => {
+    const a = window.SH.app;
+    return {
+      screen: a.screen,
+      notice: a.notice,
+      coins: a.save.coins,
+      unlocked: a.save.unlocked.length,
+      version: a.save.version,
+      highest: a.save.progress.highestLevel,
+      deaths5: a.save.progress.deaths[5],
+      weapon: a.save.equippedWeapon,
+    };
+  });
+  check(m.screen === 'title', `a v1 save should land on the title screen, got ${m.screen}`);
+  check(m.coins === 345, `v1 coins should survive (got ${m.coins})`);
+  check(m.unlocked === 6, `all 6 heroes should be unlocked after the upgrade (got ${m.unlocked})`);
+  check(m.version === 2, `the loaded save should be version 2 (got ${m.version})`);
+  check(m.highest === 5 && m.deaths5 === 2, `progress should survive (highest ${m.highest}, deaths[5] ${m.deaths5})`);
+  check(m.weapon === 'w7', `the equipped weapon should survive (got ${m.weapon})`);
+  check(Boolean(m.notice), 'a migrated save should show a notice');
+  await checkNotBlank(page, 'the title screen after a migration');
+  await shot(page, '8-migrated-title');
+  // Nothing is written until the first player action ...
+  const before = await page.evaluate(([k, b]) => ({ save: localStorage.getItem(k), backup: localStorage.getItem(b) }), [KEY, BACKUP]);
+  check(before.save === raw, 'the stored v1 save must stay untouched until the first action');
+  await clickGame(page, 140, 420); // pick a hero -> persist
+  await page.waitForFunction(() => window.SH.app.screen === 'hub');
+  const after = await page.evaluate(([k, b]) => ({ save: localStorage.getItem(k), backup: localStorage.getItem(b) }), [KEY, BACKUP]);
+  check(after.backup === raw, `${BACKUP} should hold the original v1 string, got ${JSON.stringify(after.backup)}`);
+  const saved = JSON.parse(after.save);
+  check(saved.version === 2 && saved.coins === 345 && saved.unlocked.length === 6, 'the stored save should now be the upgraded v2');
+  summary.push('v1 save upgrades to v2 (345 coins, 6 heroes, level 5, 2 deaths) and the v1 string is backed up');
+  await page.context().close();
+}
+
+// A v2 save at the given highest level, stored before reload.
+async function openWithProgress(browser, highestLevel) {
+  const page = await openPage(browser);
+  await page.evaluate(
+    ([key, h]) => {
+      const s = window.SH.save.defaultSave();
+      s.progress.highestLevel = h;
+      localStorage.setItem(key, JSON.stringify(s));
+    },
+    [KEY, highestLevel],
+  );
+  await page.reload();
+  await page.waitForFunction(() => window.SH && window.SH.app);
+  return page;
+}
+
+// Click the centre of a menu item (by id) of the current screen, so layout changes do not break the test.
+async function clickItem(page, id) {
+  const r = await page.evaluate((itemId) => {
+    const it = window.SH.screens.build(window.SH.app).items.find((x) => x.id === itemId);
+    return it ? it.rect : null;
+  }, id);
+  check(r, `screen has no item "${id}"`);
+  await clickGame(page, r.x + r.w / 2, r.y + r.h / 2);
+}
+
+const waitItem = (page, id) =>
+  page.waitForFunction((itemId) => window.SH.screens.build(window.SH.app).items.some((x) => x.id === itemId), id, { timeout: 8000 });
+
+// Force the running battle to a win and wait for the result screen with its buttons.
+async function winBattle(page, buttonId) {
+  await page.evaluate(() => (window.SH.app.battle.status = 'won'));
+  await page.waitForFunction(() => window.SH.app.screen === 'result', null, { timeout: 8000 });
+  await waitItem(page, buttonId);
+}
+
+async function scenarioWorlds(browser) {
+  // Boss of world 1 (level 5) -> world-complete -> Next world -> title card -> level 6 in world 2.
+  let page = await openWithProgress(browser, 5);
+  await sleep(300);
+  await clickGame(page, 140, 420);
+  await page.waitForFunction(() => window.SH.app.screen === 'hub');
+  await sleep(300);
+  await shot(page, '9-hub-world-1-boss');
+  await clickItem(page, 'world:1');
+  await clickItem(page, 'level:5');
+  await clickItem(page, 'play');
+  await page.waitForFunction(() => window.SH.app.screen === 'battle' && window.SH.app.battle);
+  check((await page.evaluate(() => window.SH.app.battle.levelIndex)) === 5, 'Play should start level 5');
+  await winBattle(page, 'next');
+  const r = await page.evaluate(() => {
+    const a = window.SH.app;
+    return { kind: a.result.kind, first: a.result.firstClear, highest: a.save.progress.highestLevel };
+  });
+  check(r.kind === 'world' && r.first, `the first boss win should be the world result (kind ${r.kind}, first ${r.first})`);
+  check(r.highest === 6, `beating the boss should unlock level 6 (highest ${r.highest})`);
+  await sleep(300);
+  await shot(page, '10-world-complete');
+  await clickItem(page, 'next');
+  await page.waitForFunction(() => window.SH.app.screen === 'card', null, { timeout: 3000 });
+  await sleep(700); // let the title card animate in
+  await shot(page, '11-world-card');
+  await page.waitForFunction(() => window.SH.app.screen === 'battle' && window.SH.app.battle, null, { timeout: 5000 });
+  const b = await page.evaluate(() => ({ level: window.SH.app.battle.levelIndex, world: window.SH.app.battle.world }));
+  check(b.level === 6 && b.world === 2, `Next world should start level 6 in world 2 (got level ${b.level}, world ${b.world})`);
+  await sleep(500);
+  await checkNotBlank(page, 'world 2 battle');
+  await shot(page, '12-world-2-battle');
+  summary.push('world 1 boss -> world-complete -> Next world -> title card -> battle level 6 (world 2)');
+  await page.context().close();
+
+  // The last level: The End, the game is complete, back to the hub.
+  page = await openWithProgress(browser, 75);
+  await sleep(300);
+  await clickGame(page, 140, 420);
+  await page.waitForFunction(() => window.SH.app.screen === 'hub');
+  await clickItem(page, 'play');
+  await page.waitForFunction(() => window.SH.app.screen === 'battle' && window.SH.app.battle);
+  check((await page.evaluate(() => window.SH.app.battle.levelIndex)) === 75, 'Play should start level 75');
+  await winBattle(page, 'hub');
+  const e = await page.evaluate(() => ({ kind: window.SH.app.result.kind, complete: window.SH.app.save.progress.complete }));
+  check(e.kind === 'end', `the last level should give The End (kind ${e.kind})`);
+  check(e.complete === true, 'progress.complete should be true after the last level');
+  await sleep(500);
+  await shot(page, '13-the-end');
+  await clickItem(page, 'hub');
+  await page.waitForFunction(() => window.SH.app.screen === 'hub');
+  await sleep(300);
+  await checkNotBlank(page, 'the hub after The End');
+  await shot(page, '14-hub-after-end');
+  const stored = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), KEY));
+  check(stored.progress.complete === true, 'the completed game should be stored');
+  summary.push('level 75 win -> The End, progress.complete stored, back at the hub');
+  await page.context().close();
+}
+
 async function main() {
   fs.mkdirSync(SHOTS, { recursive: true });
   const watchdog = setTimeout(() => {
-    console.error('FAIL: smoke test took longer than 90 s');
+    console.error('FAIL: smoke test took longer than 150 s');
     process.exit(1);
-  }, 90000);
+  }, 150000);
   const browser = await chromium.launch();
   try {
-    for (const scenario of [scenarioHeroSelect, scenarioPlay, scenarioBadSave, scenarioBlur, scenarioSkinFps]) {
+    for (const scenario of [scenarioHeroSelect, scenarioPlay, scenarioBadSave, scenarioMigration, scenarioWorlds, scenarioBlur, scenarioSkinFps]) {
       await scenario(browser);
     }
     check(problems.length === 0, `browser errors:\n  ${problems.join('\n  ')}`);
