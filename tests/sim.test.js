@@ -53,14 +53,14 @@ test('a hero with Special-rarity max-level gear beats level 5 in >= 95% of 50 ru
 // of 60-90% there and an expected gear of only 2 hero levels, the curve at level 5 is flat (a hero with no upgrades still
 // wins 25-33 of 50 against 38-47 with the expected gear), so the proof moved to level 10, the world 2 boss, where the
 // expected player is 4 levels ahead: with no upgrades the hero must win clearly less than with the expected gear
-// (at most 0.6 x its wins and at most 22 of 50; it wins 0-1 today). It still fails if upgrades stop mattering.
+// (at most 0.25 x its wins and at most 8 of 50; it wins 0-1 against 34-41 today). It still fails if upgrades stop mattering.
 test('a hero with no upgrades loses level 10 clearly more often than one with the expected gear', () => {
   for (const heroId of HERO_IDS) {
     const none = { heroLevel: 0, weapon: { type: ownWeapon(heroId), rarity: 0, level: 0, stones: [] } };
     const wins = winsOf(heroId, 10, none, 50);
     const expected = winsOf(heroId, 10, sim.expectedGear(heroId, 10), 50);
-    assert.ok(wins <= 22, `${heroId} won ${wins}/50 without upgrades`);
-    assert.ok(wins <= expected * 0.6, `${heroId}: ${wins}/50 without upgrades vs ${expected}/50 with the expected gear`);
+    assert.ok(wins <= 8, `${heroId} won ${wins}/50 without upgrades`);
+    assert.ok(wins <= expected * 0.25, `${heroId}: ${wins}/50 without upgrades vs ${expected}/50 with the expected gear`);
   }
 });
 
@@ -70,11 +70,11 @@ test('parseArgs defaults and overrides', () => {
     all.worlds,
     Array.from({ length: 15 }, (_, i) => i + 1),
   );
-  assert.equal(all.runsFor(1), 150);
+  assert.equal(all.runsFor(1), 300);
   assert.equal(all.runsFor(2), 30);
   assert.equal(all.check, false);
   assert.equal(all.seedOffset, 0);
-  assert.equal(all.tolerance, 0);
+  assert.equal(all.tolerance, null, 'no explicit tolerance');
   const one = sim.parseArgs(['--world', '3']);
   assert.deepEqual(one.worlds, [3]);
   assert.equal(one.runsFor(3), 200);
@@ -96,6 +96,32 @@ test('bands widen by the tolerance on both edges and stay exact at 0', () => {
   const wide = sim.bands(3);
   assert.ok(Math.abs(wide.win[0] - 0.57) < 1e-12 && Math.abs(wide.win[1] - 0.93) < 1e-12);
   assert.deepEqual(wide.boss, [57, 93]);
+  const split = sim.bands(24, 5);
+  assert.ok(Math.abs(split.win[0] - 0.36) < 1e-12 && Math.abs(split.win[1] - 1.14) < 1e-12);
+  assert.deepEqual(split.boss, [55, 95]);
+});
+
+test('toleranceFor: derived from the runs per cell below 100 runs, none above, an explicit value always wins', () => {
+  const quick = sim.toleranceFor(30);
+  assert.deepEqual(quick, { win: 24, boss: 5, kind: 'derived' }, '3 binomial standard errors at n = 30');
+  const fifty = sim.toleranceFor(50);
+  assert.ok(fifty.win > 0 && fifty.win < quick.win && fifty.boss < quick.boss, 'shrinks as n grows');
+  for (const n of [100, 150, 300]) assert.deepEqual(sim.toleranceFor(n), { win: 0, boss: 0, kind: 'none' }, `n = ${n}`);
+  assert.deepEqual(sim.toleranceFor(30, 0), { win: 0, boss: 0, kind: 'none' }, 'explicit 0 keeps few runs strict');
+  assert.deepEqual(sim.toleranceFor(30, 3), { win: 3, boss: 3, kind: 'explicit' }, 'explicit wins over derived');
+  assert.deepEqual(sim.toleranceFor(300, 3), { win: 3, boss: 3, kind: 'explicit' });
+});
+
+test('the verdict line always names the tolerance; a bare CHECK OK only at tolerance 0', () => {
+  const none = sim.toleranceFor(300);
+  assert.equal(sim.verdict(true, [none, none]), 'CHECK OK');
+  assert.equal(sim.verdict(false, [none]), 'CHECK FAILED');
+  const quick = sim.verdict(true, [none, sim.toleranceFor(30)]); // world 1 at 300 runs is exact, the others derived
+  assert.ok(quick.startsWith('CHECK OK (quick tier: win band widened by 24 points, boss time by 5 s'), quick);
+  assert.ok(quick.includes('npm run sim:balance'));
+  assert.ok(sim.verdict(false, [sim.toleranceFor(30)]).startsWith('CHECK FAILED (quick tier: win band widened by 24 points'));
+  const held = sim.verdict(true, [sim.toleranceFor(300, 3)]);
+  assert.ok(held.startsWith('CHECK OK (tolerance 3: win band widened by 3 points, boss time by 3 s'), held);
 });
 
 test('expectedGear crosses worlds', () => {

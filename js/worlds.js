@@ -393,8 +393,9 @@
   ];
 
   // Same order as WORLDS. archetype: which boss AI and art (an ENEMIES id with role 'boss'). Twists: speedMult
-  // (walking speed), cooldownMult (its attack cooldowns; ENEMY_COOLDOWN x mult stays >= 0.8 s), hpMult (0.8-1.25, tuning
-  // only; the balance sim set every twist, so the spec's 1.2-1.25 speeds and 0.85-0.9 cooldowns are partly relaxed), summon ({enemy, count} arrive at each phase change and vanish with the boss) or null.
+  // (walking speed), cooldownMult (its attack cooldowns; ENEMY_COOLDOWN x mult stays >= 0.8 s), hpMult (0.8-1.25,
+  // tuning only), summon ({enemy, count} arrive at each phase change and vanish with the boss) or null.
+  // The balance sim set every twist (the spec table lists them); tests/data.test.js TUNED_TWISTS must match.
   const bossRow = (id, name, archetype, tint, twist) =>
     Object.assign({ id, name, archetype, tint, speedMult: 1, cooldownMult: 1, hpMult: 1, summon: null }, twist);
   const hue = (color, k = 0.3) => ({ color, k });
@@ -440,9 +441,6 @@
       [slot('melee', 1), slot('fast', 3)],
     ],
   ];
-
-
-
 
   function stageWaves(world, stage) {
     const template = WAVE_TEMPLATE[stage - 1];

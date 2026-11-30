@@ -3,12 +3,19 @@
 // node tools/sim.js [--world N] [--runs R] [--seed-offset K] [--tolerance T] [--check]
 //   per world: first-try win rates (hero x stage) with the expected gear, average won-fight durations,
 //   boss averages and hits-to-kill for normal enemies. --check also runs the grind check (tools/grind.js)
-//   and exits 1 when a value is outside its band. No --world: worlds 1-15 (150 runs for world 1, 30 for
-//   the others, which keeps the whole run near two minutes); --world N: 200 runs; --runs R overrides all.
+//   and exits 1 when a value is outside its band. No --world: worlds 1-15 (300 runs for world 1, 30 for
+//   the others, which keeps the whole run near a minute); --world N: 200 runs; --runs R overrides all.
 //   --seed-offset K shifts every fight seed by K (runs use seeds K+1..K+R; default 0) to test on held-out seeds.
-//   --tolerance T (0-10, default 0) widens the win-rate band by T points and the boss-time band by T seconds on both
-//   edges. It is meant for the held-out run (--seed-offset 1000 --tolerance 3): about 1.2 standard errors at 300 runs,
-//   because a hard band on fresh seeds across ~450 cells cannot pass by chance. Hits-to-kill and the grind check stay exact.
+//   Two tiers. STRICT: `--world N --runs 300 --check` (tolerance 0, every band exact; `npm run sim:balance` runs all 15
+//   worlds this way and is the acceptance gate for number changes). QUICK: the plain `--check` (world 1 at 300 runs, the
+//   others at 30): one standard error of a win rate at 30 runs is about 8 points, so an exact per-cell band cannot pass
+//   by chance. Hits-to-kill, the grind check and each world's median win rate stay exact; per-cell win rates and boss
+//   times are compared with a tolerance derived from the runs per cell n when n < 100: about 3 binomial standard errors
+//   (win rate, assuming p = 0.75: 24 points at n = 30) and 3 standard errors of a mean fight time (SD 7 s over ~0.75 n
+//   wins: 5 s at n = 30). The tolerance is printed with every table and in the verdict line.
+//   --tolerance T (0-10) overrides that: it widens the win band by T points and the boss-time band by T seconds on both
+//   edges (0 = strict even for few runs). It is meant for the held-out run (--seed-offset 1000 --tolerance 3): about
+//   1.2 standard errors at 300 runs. Hits-to-kill and the grind check stay exact.
 const data = require('../js/data.js');
 const rules = require('../js/rules.js');
 const economy = require('../js/economy.js');
@@ -25,8 +32,12 @@ const HITS_BAND = [3, 5];
 const HERO_IDS = data.HEROES.map((h) => h.id);
 const WORLDS = [...new Set(data.LEVELS.map((l) => l.world))];
 const MAX_TOLERANCE = 10;
+const DERIVE_BELOW_RUNS = 100; // fewer runs per cell than this: the tolerance comes from the sample size
+const ASSUMED_WIN_RATE = 0.75; // binomial variance of a cell, near the middle of the band
+const BOSS_TIME_SD = 7; // seconds, spread of one won boss fight (measured 2-7 s over 5 world/hero cells; the top is used)
+const SE_FACTOR = 3;
 const USAGE = 'usage: node tools/sim.js [--world 1-15] [--runs N] [--seed-offset K] [--tolerance 0-10] [--check]';
-const DEFAULT_RUNS = { first: 150, others: 30, single: 200 };
+const DEFAULT_RUNS = { first: 300, others: 30, single: 200 };
 
 // Spends all coins on hero and equipped-weapon upgrades, alternating (hero first). When the next one
 // in turn is too dear, the other is bought if affordable; spending stops when neither is.
@@ -105,22 +116,45 @@ function hitsToKill(heroId, levelIndex, gear, enemyId) {
   return n;
 }
 
-// The win-rate band (fractions) and the boss-time band (seconds), each widened by `tolerance` points / seconds.
-function bands(tolerance = 0) {
+// The win-rate band (fractions) and the boss-time band (seconds), widened by winPoints points / bossSeconds seconds.
+function bands(winPoints = 0, bossSeconds = winPoints) {
   return {
-    win: [WIN_BAND[0] - tolerance / 100, WIN_BAND[1] + tolerance / 100],
-    boss: [BOSS_BAND[0] - tolerance, BOSS_BAND[1] + tolerance],
+    win: [WIN_BAND[0] - winPoints / 100, WIN_BAND[1] + winPoints / 100],
+    boss: [BOSS_BAND[0] - bossSeconds, BOSS_BAND[1] + bossSeconds],
   };
+}
+
+// The tolerance of one world's table: {win (points), boss (seconds), kind: 'none' | 'explicit' | 'derived'}.
+// An explicit --tolerance (even 0) wins; otherwise fewer than DERIVE_BELOW_RUNS runs per cell derive it from n.
+function toleranceFor(runs, explicit = null) {
+  if (explicit !== null) return { win: explicit, boss: explicit, kind: explicit > 0 ? 'explicit' : 'none' };
+  if (runs >= DERIVE_BELOW_RUNS) return { win: 0, boss: 0, kind: 'none' };
+  const win = Math.ceil(SE_FACTOR * 100 * Math.sqrt((ASSUMED_WIN_RATE * (1 - ASSUMED_WIN_RATE)) / runs) - 1e-9);
+  const boss = Math.ceil((SE_FACTOR * BOSS_TIME_SD) / Math.sqrt(ASSUMED_WIN_RATE * runs) - 1e-9);
+  return { win, boss, kind: 'derived' };
+}
+
+// The verdict line, always naming the tolerance that was applied; a bare CHECK OK only at tolerance 0.
+function verdict(ok, tols) {
+  const word = ok ? 'CHECK OK' : 'CHECK FAILED';
+  const applied = tols.filter((t) => t.kind !== 'none');
+  if (!applied.length) return word;
+  const win = Math.max(...applied.map((t) => t.win));
+  const boss = Math.max(...applied.map((t) => t.boss));
+  if (applied.some((t) => t.kind === 'derived')) {
+    return `${word} (quick tier: win band widened by ${win} points, boss time by ${boss} s, for worlds with fewer than ${DERIVE_BELOW_RUNS} runs per cell; strict gate = npm run sim:balance)`;
+  }
+  return `${word} (tolerance ${win}: win band widened by ${win} points, boss time by ${boss} s; strict gate = npm run sim:balance)`;
 }
 
 const pct = (x) => `${Math.round(x * 100)}%`.padStart(5);
 
-// -> {worlds, runsFor(world), seedOffset, tolerance, check} or {error}
+// -> {worlds, runsFor(world), seedOffset, tolerance (null = not given), check} or {error}
 function parseArgs(argv) {
   let world = null;
   let runs = null;
   let seedOffset = 0;
-  let tolerance = 0;
+  let tolerance = null;
   let check = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -136,7 +170,7 @@ function parseArgs(argv) {
   }
   if (world !== null && !WORLDS.includes(world)) return { error: `--world must be 1-${WORLDS.length}` };
   if (runs !== null && runs < 1) return { error: '--runs must be at least 1' };
-  if (tolerance > MAX_TOLERANCE) return { error: `--tolerance must be 0-${MAX_TOLERANCE}` };
+  if (tolerance !== null && tolerance > MAX_TOLERANCE) return { error: `--tolerance must be 0-${MAX_TOLERANCE}` };
   const runsFor = (w) => {
     if (runs !== null) return runs;
     if (world !== null) return DEFAULT_RUNS.single;
@@ -151,13 +185,16 @@ function median(xs) {
 }
 
 // Prints one world's tables and returns {medianWin, bossTimes, problems}.
-function reportWorld(world, runs, seedOffset = 0, tolerance = 0) {
-  const { win: winBand, boss: bossBand } = bands(tolerance);
+function reportWorld(world, runs, seedOffset = 0, tol = { win: 0, boss: 0, kind: 'none' }) {
+  const { win: winBand, boss: bossBand } = bands(tol.win, tol.boss);
   const levels = data.LEVELS.filter((l) => l.world === world);
   const problems = [];
   const rates = [];
   const bossTimes = [];
   console.log(`\nWorld ${world}: first-try win rate with expected gear (${runs} runs each); avg won-fight time`);
+  if (tol.kind !== 'none') {
+    console.log(`tolerance (${tol.kind}): win band ${pct(winBand[0]).trim()}-${pct(winBand[1]).trim()}, boss time ${bossBand[0]}-${bossBand[1]} s; median stays 60-90%`);
+  }
   console.log('hero    ' + levels.map((l) => `     S${l.stage}        `).join(''));
   for (const heroId of HERO_IDS) {
     let line = heroId.padEnd(8);
@@ -187,6 +224,9 @@ function reportWorld(world, runs, seedOffset = 0, tolerance = 0) {
     console.log(line);
   }
   const medianWin = median(rates);
+  if (medianWin < WIN_BAND[0] || medianWin > WIN_BAND[1]) {
+    problems.push(`W${world} median win rate ${pct(medianWin).trim()} outside ${WIN_BAND[0] * 100}-${WIN_BAND[1] * 100}%`);
+  }
   console.log(`median win rate ${pct(medianWin).trim()}`);
   console.log(`boss fight avg ${bossTimes.map((t) => t.toFixed(1) + 's').join(' / ')} (${HERO_IDS.join(' / ')})`);
 
@@ -216,8 +256,11 @@ function main(argv) {
   const started = Date.now(); // wall time is only printed, never used by the simulation
   const problems = [];
   const summary = [];
+  const tols = [];
   for (const world of args.worlds) {
-    const r = reportWorld(world, args.runsFor(world), args.seedOffset, args.tolerance);
+    const tol = toleranceFor(args.runsFor(world), args.tolerance);
+    tols.push(tol);
+    const r = reportWorld(world, args.runsFor(world), args.seedOffset, tol);
     problems.push(...r.problems);
     const boss = r.bossTimes.map((t) => t.toFixed(0)).join('/');
     summary.push(
@@ -245,15 +288,15 @@ function main(argv) {
   console.log(`\nelapsed ${Math.round((Date.now() - started) / 1000)} s`);
   if (args.check) {
     if (problems.length) {
-      console.log('\nCHECK FAILED:\n  ' + problems.join('\n  '));
+      console.log(`\n${verdict(false, tols)}:\n  ` + problems.join('\n  '));
       return 1;
     }
-    console.log('\nCHECK OK');
+    console.log(`\n${verdict(true, tols)}`);
   }
   return 0;
 }
 
-module.exports = { expectedSave, spendAll, gearOf, expectedGear, simulate, runFight, hitsToKill, parseArgs, bands, main };
+module.exports = { expectedSave, spendAll, gearOf, expectedGear, simulate, runFight, hitsToKill, parseArgs, bands, toleranceFor, verdict, main };
 
 // Exports come first: grind.js requires this file back while main runs.
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

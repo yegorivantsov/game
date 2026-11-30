@@ -45,7 +45,8 @@
 
 ```
 npm test                                # юнит-тесты (node --test)
-npm run sim -- --runs 500 --check       # симулятор баланса: процент побед и длительность боёв в допустимых границах
+npm run sim -- --check                  # быстрый баланс (меньше 120 с): допуск считается из числа прогонов, он печатается в итоговой строке
+npm run sim:balance                     # строгий баланс: миры 1-15 по 300 прогонов, границы точные (около 7 минут), приёмка правок чисел
 npm run e2e                             # дымовой тест в браузере (Playwright)
 ```
 
@@ -63,7 +64,7 @@ npm run e2e                             # дымовой тест в брауз�
   (неизвестный тип рисуется как посох).
 - Враг: запись в `ENEMIES`, плюс `ENEMY_ART` в `js/art.js` и `ENEMY_BODY`, `ENEMY_REACH`, `ENEMY_COOLDOWN` в `TUNING` (`js/combat.js`);
   без них тесты и бой упадут сразу.
-- После правок запустите `npm test` и `npm run sim -- --check`.
+- После правок запустите `npm test` и `npm run sim -- --check` (быстрый уровень, допуск в итоговой строке); после правок баланса — `npm run sim:balance` (строгий уровень).
 
 ## English
 
@@ -79,7 +80,7 @@ Menus: arrows + Enter, or click. Key codes are used, so any keyboard layout work
 **Progress** is saved in the browser (`localStorage`, key `shardHeroes.save`); clearing site data resets it.
 When a damaged or unreadable save is replaced, the old copy is first stored under `shardHeroes.save.backup` (an existing backup is never overwritten).
 
-**Tests:** `npm test`, `npm run sim -- --runs 500 --check`, `npm run e2e` (optional, not needed to play; setup:
+**Tests:** `npm test`; balance in two tiers: `npm run sim -- --check` (quick, under 120 s, tolerance derived from the runs per cell and printed in the verdict line) and `npm run sim:balance` (strict, worlds 1-15 at 300 runs with exact bands, about 7 minutes, the gate for number changes); `npm run e2e` (optional, not needed to play; setup:
 `npm i --no-save playwright && npx playwright install chromium`; screenshots go to `$SMOKE_SHOTS` or a temp folder).
 
 **Extending:** edit the tables in `js/data.js`. A new hero also needs a `GEAR` entry in `js/art.js` and, for a new
