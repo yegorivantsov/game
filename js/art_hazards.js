@@ -6,6 +6,7 @@
   const SH = (root.SH = root.SH || {});
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
   const tiles = typeof require !== 'undefined' ? require('./art_tiles.js') : SH.artTiles;
+  const { BOSSES } = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const { INK, hash, clamp, glow } = draw;
 
   const ARENA_W = 1600;
@@ -162,9 +163,9 @@
       circle(ctx, x + z.w / 2, top + z.h / 2, z.w / 2, '#5a1a7a');
     },
     // the boss's own body does these: a few speed lines behind him
-    lunge: (ctx, z, x, top, floorY) => speed(ctx, z, x, top, floorY),
-    swoop: (ctx, z, x, top, floorY) => speed(ctx, z, x, top, floorY),
-    charge: (ctx, z, x, top, floorY) => speed(ctx, z, x, top, floorY),
+    lunge: (ctx, z, x, top, floorY, t, b) => speed(ctx, z, floorY, b),
+    swoop: (ctx, z, x, top, floorY, t, b) => speed(ctx, z, floorY, b),
+    charge: (ctx, z, x, top, floorY, t, b) => speed(ctx, z, floorY, b),
     reap(ctx, z, x, top, floorY) {
       ctx.strokeStyle = 'rgba(220,235,255,0.9)';
       ctx.lineWidth = 10;
@@ -175,10 +176,18 @@
     raise: (ctx, z, x, top, floorY) => teeth(ctx, x, floorY, z.w, 24, '#6a5a48', 24, 0.5, 0),
   };
 
-  function speed(ctx, z, x, top, floorY) {
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    const back = z.vx > 0 ? x - 90 : x + z.w;
-    for (let i = 0; i < 3; i++) ctx.fillRect(back, floorY - (z.h * (i + 1)) / 4, 90, 5);
+  // Behind the body that is running (the box may be only its jaws or heads), never across it.
+  function speed(ctx, z, floorY, b) {
+    const boss = b.enemies.find((e) => e.id === z.owner);
+    const def = boss && BOSSES.find((x) => x.id === boss.type);
+    if (!def) return;
+    const dir = Math.sign(z.vx) || 1;
+    const rear = boss.x - dir * def.body.hw * 0.8;
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    for (let i = 0; i < 3; i++) {
+      const length = 130 - i * 24;
+      ctx.fillRect(dir > 0 ? rear - length : rear, floorY - (z.h * (i + 1)) / 4, length, 6);
+    }
   }
 
   // Bursting up, landing: a ring of thrown dirt the width of the box.
@@ -244,8 +253,9 @@
     for (const p of b.arena ? b.arena.platforms : []) tiles.themeOf(b.world).ledge(ctx, p.x, ground - p.y, p.w, 22);
   }
 
-  // layer 'under' (before the fighters): platforms, warnings and what lies on the floor; 'over': the rest.
-  const FLOOR = new Set(['ice', 'lava']);
+  // layer 'under' (before the fighters): platforms, warnings, what lies on the floor and what trails behind a
+  // running boss; 'over': the rest.
+  const UNDER = new Set(['ice', 'lava', 'lunge', 'swoop', 'charge']);
 
   function drawHazards(ctx, b, t, ground, layer) {
     if (layer === 'under') drawPlatforms(ctx, b, ground);
@@ -255,9 +265,9 @@
         if (layer === 'under' && z.kind !== 'ice') warning(ctx, z, b, t, ground);
         continue;
       }
-      if ((layer === 'under') !== FLOOR.has(z.kind)) continue;
+      if ((layer === 'under') !== UNDER.has(z.kind)) continue;
       const floorY = ground - z.y;
-      (ACTIVE[z.kind] || burst)(ctx, z, z.x, floorY - z.h, floorY, t);
+      (ACTIVE[z.kind] || burst)(ctx, z, z.x, floorY - z.h, floorY, t, b);
     }
   }
 

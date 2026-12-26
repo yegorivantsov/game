@@ -280,6 +280,33 @@ test('a warning covers the marked place, and a travelling one its whole lane', (
   }
 });
 
+test('the speed lines of a lunge, swoop or charge trail behind the body, under it', () => {
+  const hazardArt = require('../js/art_hazards.js');
+  for (const boss of data.BOSSES) {
+    for (const move of boss.moves.filter((m) => m.type === 'rush')) {
+      for (const dir of [1, -1]) {
+        const e = { id: 7, type: boss.id, x: 800, y: 0 };
+        const w = move.hitW || 2 * boss.body.hw;
+        const x = dir > 0 ? e.x + boss.body.hw - w : e.x - boss.body.hw;
+        const z = { id: 1, owner: 7, kind: move.kind, x, y: 0, w, h: move.hitH, born: 0, warn: 0.5, until: 2, vx: dir * 500, fromX: null };
+        const b = { world: 1, time: 1, hazards: [z], arena: null, enemies: [e], hero: { x: 0 } };
+        const lines = (layer) => {
+          const log = [];
+          hazardArt.drawHazards(recordingCtx(log), b, 1, 610, layer);
+          return log.filter((c) => c[0] === 'fillRect');
+        };
+        assert.equal(lines('over').length, 0, `${boss.id}: nothing drawn over the boss`);
+        const under = lines('under');
+        assert.ok(under.length >= 3, `${boss.id}: speed lines`);
+        for (const [, lx, , lw] of under) {
+          if (dir > 0) assert.ok(lx + lw <= e.x - boss.body.hw * 0.7, `${boss.id} runs right: a line reaches ${lx + lw}`);
+          else assert.ok(lx >= e.x + boss.body.hw * 0.7, `${boss.id} runs left: a line starts at ${lx}`);
+        }
+      }
+    }
+  }
+});
+
 test('a shadow cannot be told from the Shadow Lord by the health bar', () => {
   const b = enemyBattle('shadowLord', 'windup', 'shadowCopies', { level: 15 });
   const boss = b.enemies.find((e) => !e.decoy);

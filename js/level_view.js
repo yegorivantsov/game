@@ -61,21 +61,30 @@
     return o.held < 3 ? `Find the crystals  ${o.held}/3` : 'Take the crystals to the door  3/3';
   }
 
-  // A lever lies below a lift: from higher than any jump off the floor it is on, the way there is the lift, not the rock
-  // in between. -> where to point meanwhile, or null when the lever itself will do.
+  // A lever lies below a lift: the way into its chamber, and out again, is the lift, not the rock in between. -> where
+  // to point meanwhile, or null when the thing itself will do.
   function liftWay(b, lever) {
     const h = b.hero;
     for (const p of b.map.platforms) {
       if (p.kind !== 'lift') continue;
       const low = Math.min(p.homeY, p.endY);
-      if (Math.abs(low - lever.y) >= TILE || h.y <= low + 3 * TILE) continue;
-      return { x: p.x + p.w / 2, y: (h.ride === p.id ? low : p.y) + 32 }; // aboard: down the shaft
+      const high = Math.max(p.homeY, p.endY);
+      if (Math.abs(low - lever.y) >= TILE) continue;
+      const x = p.x + p.w / 2;
+      const aboard = h.ride === p.id;
+      if (!lever.used) {
+        // from higher than any jump off the chamber floor: to the car, or (aboard) down the shaft
+        if (h.y > low + 3 * TILE) return { x, y: (aboard ? low : p.y) + 32 };
+      } else if (h.y < high - TILE / 2 && (aboard || h.y < low + 3 * TILE)) {
+        // pulled, and still down there: to the foot of the shaft, or (aboard) up it
+        return { x, y: (aboard ? high : low) + 32 };
+      }
     }
     return null;
   }
 
   // The thing to go to next -> {x, y}: its middle. The button or lever (or the lift down to it), the nearest crystal
-  // left, then the door.
+  // left, then the door (by the lift, from the lever's chamber).
   function objectiveTarget(b) {
     const { objects } = b.map;
     const o = b.objective;
@@ -85,9 +94,10 @@
       const kind = o.type === 'crystals' ? 'crystal' : o.type;
       const left = objects.filter((p) => p.kind === kind && !p.used);
       goal = left.sort((p, q) => distance(p) - distance(q))[0] || null;
-      const way = goal && kind === 'lever' ? liftWay(b, goal) : null;
-      if (way) return way;
     }
+    const lever = o.type === 'lever' ? objects.find((p) => p.kind === 'lever') : null;
+    const way = lever ? liftWay(b, lever) : null;
+    if (way) return way;
     const at = goal || objects.find((p) => p.kind === 'door');
     return { x: at.x, y: at.y + (at.kind === 'door' ? 64 : 32) };
   }

@@ -138,6 +138,30 @@ test('while the lever lies below him the arrow goes to the lift, then down it, t
   }
 });
 
+test('once the lever is hit the arrow leads back out by the lift, not at the door through the rock', () => {
+  for (const level of [3, 6, 9, 12]) {
+    const b = levelBattle(level);
+    const lever = b.map.objects.find((o) => o.kind === 'lever');
+    const door = b.map.objects.find((o) => o.kind === 'door');
+    const lift = b.map.platforms.find((p) => p.kind === 'lift');
+    const low = Math.min(lift.homeY, lift.endY);
+    const high = Math.max(lift.homeY, lift.endY);
+    const mid = lift.x + lift.w / 2;
+    lever.used = true;
+    b.objective.done = true;
+    const at = (hero) => {
+      Object.assign(b.hero, { onGround: true, ride: null }, hero);
+      const t = view.objectiveTarget(b);
+      return [t.x, t.y];
+    };
+    assert.deepEqual(at({ x: lever.x, y: lever.y }), [mid, low + 32], `level ${level}: by the lever, to the lift`);
+    assert.deepEqual(at({ x: lever.x + 64, y: lever.y + 154, onGround: false }), [mid, low + 32], `level ${level}: mid-jump down there`);
+    assert.deepEqual(at({ x: mid, y: low + 200, ride: lift.id }), [mid, high + 32], `level ${level}: riding, up the shaft`);
+    assert.deepEqual(at({ x: mid, y: high, ride: lift.id }), [door.x, door.y + 64], `level ${level}: at the top, to the door`);
+    assert.deepEqual(at({ x: door.x, y: door.y }), [door.x, door.y + 64], `level ${level}: up there, to the door`);
+  }
+});
+
 test('the arrow hangs over a target on screen, else sits at the screen edge pointing at it', () => {
   const cam = { x: 0, y: 0 };
   const near = view.arrow({ x: 600, y: 128 }, cam);

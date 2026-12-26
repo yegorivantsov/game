@@ -241,7 +241,7 @@
     ],
     live: {
       far(ctx, { t }) {
-        band(ctx, 440, 360, '#ff5a14', 0.2 + 0.07 * Math.sin(t * 1.7));
+        rect(ctx, -20, 612, 1320, 128, `rgba(255,90,20,${(0.09 + 0.04 * Math.sin(t * 1.7)).toFixed(3)})`);
       },
       mid(ctx, { t, camX }) {
         each(52, (i) => {
@@ -311,13 +311,16 @@
     ],
     live: {
       sky(ctx, { t }) {
-        const ribbons = [['rgba(60,255,170,', 130, 150, 0.35], ['rgba(80,220,255,', 200, 110, 0.26], ['rgba(190,110,255,', 90, 100, 0.24]];
+        const ribbons = [['rgba(60,255,170,', 130, 150, 0.13], ['rgba(80,220,255,', 200, 110, 0.1], ['rgba(190,110,255,', 90, 100, 0.09]];
         ribbons.forEach(([color, y, h, alpha], r) => {
           const wave = (x) => y + Math.sin(x / 190 + t * 0.35 + r * 2) * 44 + Math.sin(x / 67 - t * 0.5 + r) * 13;
-          const pts = [];
-          for (let x = -40; x <= 1320; x += 40) pts.push([x, wave(x) - h * 0.5]);
-          for (let x = 1320; x >= -40; x -= 40) pts.push([x, wave(x) + h * 0.5]);
-          poly(ctx, pts, gradient(ctx, 0, y - h * 0.8, 0, y + h * 0.8, [[0, `${color}0)`], [0.68, `${color}${alpha})`], [1, `${color}0)`]]));
+          // a curtain fading upward: a tall faint band with a brighter hem inside it
+          for (const [top, bottom] of [[-0.5, 0.45], [0.05, 0.4]]) {
+            const pts = [];
+            for (let x = -40; x <= 1320; x += 40) pts.push([x, wave(x) + h * top]);
+            for (let x = 1320; x >= -40; x -= 40) pts.push([x, wave(x) + h * bottom]);
+            poly(ctx, pts, `${color}${alpha})`);
+          }
           for (let i = 0; i < 16; i++) {
             const x = i * 84 + r * 27 + Math.sin(t * 0.7 + i) * 14;
             rect(ctx, x, wave(x) - h * 0.5, 9, h * 0.75, `${color}${(0.07 + 0.06 * Math.sin(t * 1.6 + i * 1.3 + r)).toFixed(3)})`);

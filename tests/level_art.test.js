@@ -186,3 +186,51 @@ test('a whole level draws every frame on every level, from the bottom to the top
     }
   }
 });
+
+test('enemies and shots outside the view are not drawn', () => {
+  const rows = ['.'.repeat(60), '.H' + '.'.repeat(55) + '.BD', '#'.repeat(60)];
+  const near = climb(rows);
+  const far = climb(rows);
+  far.enemies = [combat.spawnEnemy(far, 'goblin', 3000)];
+  far.enemies[0].x = 3000;
+  far.projectiles = [{ id: 99, owner: 'enemy', kind: 'spore', x: 3000, y: 40, vx: -1, damage: 1 }];
+  far.events = near.events = [];
+  assert.equal(drawn(far), drawn(near));
+  far.enemies[0].x = 600;
+  assert.notEqual(drawn(far), drawn(near), 'in view it is drawn');
+});
+
+test('the still tiles are painted once per map and then only blitted', () => {
+  const scenery = require('../js/scenery.js');
+  const artPlatform = require('../js/art_platform.js');
+  const b = climb(room([[7, 5, '==']]));
+  const made = [];
+  scenery.setCanvasFactory((w, h) => {
+    const log = [];
+    const ctx = recordingCtx(log);
+    const canvas = { width: w, height: h, log, getContext: () => ctx };
+    made.push(canvas);
+    return canvas;
+  });
+  try {
+    const frame = () => record((ctx) => artPlatform.drawLevel(ctx, b, 1, { x: 0, y: 0 }, 610));
+    frame();
+    const count = made.length;
+    assert.ok(count >= 1);
+    const painted = made.map((c) => c.log.length);
+    const second = frame();
+    assert.equal(made.length, count);
+    assert.deepEqual(made.map((c) => c.log.length), painted, 'nothing painted again');
+    assert.ok(second.some((c) => c[0] === 'drawImage'));
+    assert.ok(!second.some((c) => c[0] === 'fillRect' && c[3] === 64 && c[4] === 64), 'no block is filled on the screen');
+  } finally {
+    scenery.setCanvasFactory(null);
+  }
+});
+
+test('a long ledge keeps its planks where they are while the camera scrolls past its end', () => {
+  const artPlatform = require('../js/art_platform.js');
+  const b = climb(['.'.repeat(40), '='.repeat(30) + '.'.repeat(10), '.'.repeat(40), '.H' + '.'.repeat(35) + '.BD', '#'.repeat(40)]);
+  const slabs = (x) => record((ctx) => artPlatform.drawLevel(ctx, b, 1, { x, y: 0 }, 610)).filter((c) => c[0] === 'strokeRect' && c[4] === 18);
+  assert.deepEqual(slabs(400), slabs(0));
+});

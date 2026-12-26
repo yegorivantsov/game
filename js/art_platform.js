@@ -6,6 +6,7 @@
   const platform = typeof require !== 'undefined' ? require('./platform.js') : SH.platform;
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
   const tiles = typeof require !== 'undefined' ? require('./art_tiles.js') : SH.artTiles;
+  const scenery = typeof require !== 'undefined' ? require('./scenery.js') : SH.scenery;
   const { WORLDS } = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const { INK, hash, glow } = draw;
   const { TILE, TUNING } = platform;
@@ -134,18 +135,71 @@
     },
   };
 
+  // One cell at screen (x, y). A ledge is drawn a whole run at a time, by its first cell at or after column `from`,
+  // from where the run really starts.
+  function paintTile(ctx, grid, world, tx, ty, from, x, y, t) {
+    const c = grid[ty][tx];
+    if (!TILES[c]) return;
+    let start = tx;
+    let run = 1;
+    if (c === '=') {
+      if (tx > from && grid[ty][tx - 1] === '=') return;
+      while (grid[ty][start - 1] === '=') start--;
+      while (grid[ty][start + run] === '=') run++;
+    }
+    const info = { tx, ty, run, above: (grid[ty + 1] || '')[tx], below: (grid[ty - 1] || '')[tx], left: grid[ty][tx - 1], right: grid[ty][tx + 1], world, t };
+    TILES[c](ctx, x - (tx - start) * TILE, y, info);
+  }
+
+  // The tiles that never change are painted once per map into square chunks, CHUNK tiles a side, and blitted after
+  // that. Liquid moves, so it is drawn every frame. Without offscreen canvases everything is.
+  const CHUNK = 8;
+  const SIZE = CHUNK * TILE;
+  const chunks = new WeakMap(); // grid -> Map of 'cx,cy' -> canvas, or null for a chunk with nothing still in it
+
+  function chunk(grid, world, cx, cy) {
+    let made = chunks.get(grid);
+    if (!made) chunks.set(grid, (made = new Map()));
+    const key = `${cx},${cy}`;
+    if (made.has(key)) return made.get(key);
+    // one tile of margin all round: outlines and hanging moss reach over the edge of their cell
+    const cells = [];
+    for (let ty = Math.max(0, cy * CHUNK - 1); ty <= Math.min(grid.length - 1, (cy + 1) * CHUNK); ty++) {
+      for (let tx = Math.max(0, cx * CHUNK - 1); tx <= Math.min(grid[ty].length - 1, (cx + 1) * CHUNK); tx++) {
+        if (grid[ty][tx] !== 'w' && TILES[grid[ty][tx]]) cells.push([tx, ty]);
+      }
+    }
+    const canvas = cells.length ? scenery.makeCanvas(SIZE, SIZE) : null;
+    if (cells.length && !canvas) return undefined;
+    if (canvas) {
+      const g = canvas.getContext('2d');
+      for (const [tx, ty] of cells) paintTile(g, grid, world, tx, ty, cx * CHUNK - 1, tx * TILE - cx * SIZE, (cy + 1) * SIZE - (ty + 1) * TILE, 0);
+    }
+    made.set(key, canvas);
+    return canvas;
+  }
+
+  // Draws the still tiles from the chunks; false when the browser gives no offscreen canvas.
+  function blitTiles(ctx, b, view) {
+    const { grid } = b.map;
+    for (let cy = Math.max(0, Math.floor(view.bottom / SIZE)); cy <= Math.floor(Math.min(view.top, b.map.height - 1) / SIZE); cy++) {
+      for (let cx = Math.max(0, Math.floor(view.left / SIZE)); cx <= Math.floor(Math.min(view.right, b.map.width - 1) / SIZE); cx++) {
+        const canvas = chunk(grid, b.world, cx, cy);
+        if (canvas === undefined) return false;
+        if (canvas) ctx.drawImage(canvas, cx * SIZE, view.screenY((cy + 1) * SIZE));
+      }
+    }
+    return true;
+  }
+
   function drawTiles(ctx, b, view, t) {
     const { grid } = b.map;
+    const blitted = blitTiles(ctx, b, view);
+    const first = Math.max(0, Math.floor(view.left / TILE));
     const last = Math.min(grid.length - 1, Math.floor(view.top / TILE));
     for (let ty = Math.max(0, Math.floor(view.bottom / TILE)); ty <= last; ty++) {
-      for (let tx = Math.max(0, Math.floor(view.left / TILE)); tx <= Math.floor(view.right / TILE); tx++) {
-        const c = grid[ty][tx];
-        if (!TILES[c]) continue;
-        let run = 1;
-        if (c === '=') while (tx + run <= Math.floor(view.right / TILE) && grid[ty][tx + run] === '=') run++;
-        const info = { tx, ty, run, above: (grid[ty + 1] || '')[tx], below: (grid[ty - 1] || '')[tx], left: grid[ty][tx - 1], right: grid[ty][tx + 1], world: b.world, t };
-        TILES[c](ctx, tx * TILE, view.screenY((ty + 1) * TILE), info);
-        tx += run - 1;
+      for (let tx = first; tx <= Math.floor(view.right / TILE); tx++) {
+        if (!blitted || grid[ty][tx] === 'w') paintTile(ctx, grid, b.world, tx, ty, first, tx * TILE, view.screenY((ty + 1) * TILE), t);
       }
     }
   }
@@ -210,7 +264,7 @@
   // What sets an item apart from the backdrop: a pale light on a dim world, a soft shade on a bright one.
   function halo(ctx, x, y, r, world) {
     const dark = tiles.themeOf(world).dark;
-    glow(ctx, x, y, r, dark ? '#fff4c8' : '#241448', dark ? 0.42 : 0.34);
+    draw.halo(ctx, x, y, r, dark ? '255,244,200' : '36,20,72', dark ? 0.42 : 0.34);
   }
 
   const OBJECTS = {

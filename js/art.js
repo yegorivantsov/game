@@ -61,15 +61,7 @@
 
   // On a dim world the ink outlines would sink into the backdrop: a soft pale light behind each fighter.
   function backlight(ctx, world, x, y, r) {
-    if (!tiles.themeOf(world).dark) return;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(226,218,255,0.27)');
-    g.addColorStop(0.6, 'rgba(226,218,255,0.13)');
-    g.addColorStop(1, 'rgba(226,218,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(x, y, r, r, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (tiles.themeOf(world).dark) draw.halo(ctx, x, y, r, '226,218,255', 0.27);
   }
 
   // ---------- heroes ----------
@@ -465,7 +457,8 @@
     ctx.translate(sx, sy);
     if (b.map) {
       scenery.draw(ctx, b.world, camera, t);
-      ctx.translate(-camera.x, VIEW_H - GROUND_Y + camera.y); // from here on: world x, height h at GROUND_Y - h
+      // from here on: world x, height h at GROUND_Y - h (whole pixels: the cached tiles stay sharp and quick)
+      ctx.translate(-Math.round(camera.x), VIEW_H - GROUND_Y + Math.round(camera.y));
       levelArt.drawLevel(ctx, b, t, camera, GROUND_Y);
     } else {
       scenery.draw(ctx, b.world, camera, t);
@@ -473,10 +466,12 @@
       ctx.translate(parallaxOffset(camera.x, 2), 0); // from here on: world x, ground at GROUND_Y
       hazardArt.drawHazards(ctx, b, t, GROUND_Y, 'under');
     }
-    for (const e of b.enemies) if (e.state !== 'dead') drawEnemy(ctx, b, e, t);
+    // on a level, only what the camera sees (with room for a big body or a ranged warning)
+    const seen = (o, reach) => !b.map || (o.x > camera.x - reach && o.x < camera.x + VIEW_W + reach && o.y > camera.y - 200 && o.y < camera.y + VIEW_H + 100);
+    for (const e of b.enemies) if (e.state !== 'dead' && seen(e, e.state === 'windup' ? 700 : 150)) drawEnemy(ctx, b, e, t);
     drawHero(ctx, b, t, skin === undefined ? null : skin);
     hazardArt.drawSlowed(ctx, b, t, GROUND_Y);
-    for (const p of b.projectiles) drawProjectile(ctx, p, t);
+    for (const p of b.projectiles) if (seen(p, 100)) drawProjectile(ctx, p, t);
     if (!b.map) hazardArt.drawHazards(ctx, b, t, GROUND_Y, 'over');
     for (const f of fx.list) drawFx(ctx, f, t);
     ctx.restore();

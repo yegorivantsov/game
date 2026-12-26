@@ -117,6 +117,35 @@
     ctx.globalAlpha = 1;
   }
 
-  SH.draw = { INK, RED, hash, jit, mix, lerp, clamp, ellPts, tracePath, pen, shape, ell, limb, lowerLimb, glow };
+  // A soft round light or shade, `rgb` = 'r,g,b', fading from `alpha` at the centre. Drawn once into a small image and
+  // stretched after that (a fresh gradient for every item and fighter each frame is slow without a graphics card).
+  const sprites = new Map();
+  const HALO = 128;
+
+  function haloPaint(ctx, x, y, r, rgb, alpha) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${rgb},${alpha})`);
+    g.addColorStop(0.55, `rgba(${rgb},${alpha * 0.55})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function halo(ctx, x, y, r, rgb, alpha) {
+    if (typeof document === 'undefined') return haloPaint(ctx, x, y, r, rgb, alpha);
+    const key = `${rgb},${alpha}`;
+    let c = sprites.get(key);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = c.height = HALO;
+      haloPaint(c.getContext('2d'), HALO / 2, HALO / 2, HALO / 2, rgb, alpha);
+      sprites.set(key, c);
+    }
+    ctx.drawImage(c, x - r, y - r, r * 2, r * 2);
+  }
+
+  SH.draw = { halo, INK, RED, hash, jit, mix, lerp, clamp, ellPts, tracePath, pen, shape, ell, limb, lowerLimb, glow };
   if (typeof module !== 'undefined') module.exports = SH.draw;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -70,7 +70,7 @@
     let c = cache.get(key);
     if (c === undefined) {
       c = makeCanvas(w, h);
-      if (c) paint(c.getContext('2d'));
+      if (c) paint(c.getContext('2d', { alpha: key !== 'sky' })); // an opaque sky blits faster
       cache.set(key, c);
     }
     return c;
@@ -167,15 +167,18 @@
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   }
 
+  // The vignette is clear within 380 px of the middle: only the four strips around that are worth blending.
+  const RIM = [[0, 0, VIEW_W, 100], [0, 620, VIEW_W, VIEW_H - 620], [0, 100, 376, 520], [904, 100, VIEW_W - 904, 520]];
+
   function drawOverlay(ctx) {
     if (!overlayCanvas) {
       overlayCanvas = makeCanvas(VIEW_W, VIEW_H);
       if (overlayCanvas) paintOverlay(overlayCanvas.getContext('2d'));
     }
-    if (overlayCanvas) ctx.drawImage(overlayCanvas, 0, 0);
-    else paintOverlay(ctx);
+    if (!overlayCanvas) return paintOverlay(ctx);
+    for (const [x, y, w, h] of RIM) ctx.drawImage(overlayCanvas, x, y, w, h, x, y, w, h);
   }
 
-  SH.scenery = { theme, draw: drawBackground, drawGround, drawOverlay, copies, setCanvasFactory, cached: () => cache.size };
+  SH.scenery = { makeCanvas, theme, draw: drawBackground, drawGround, drawOverlay, copies, setCanvasFactory, cached: () => cache.size };
   if (typeof module !== 'undefined') module.exports = SH.scenery;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
