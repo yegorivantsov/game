@@ -13,6 +13,7 @@
   const heroArt = typeof require !== 'undefined' ? require('./sprites_heroes.js') : SH.spritesHeroes;
   const levelArt = typeof require !== 'undefined' ? require('./art_platform.js') : SH.artPlatform;
   const bossArt = typeof require !== 'undefined' ? require('./art_bosses.js') : SH.artBosses;
+  const bossArt1 = typeof require !== 'undefined' ? require('./sprites_bosses.js') : SH.spritesBosses;
   const hazardArt = typeof require !== 'undefined' ? require('./art_hazards.js') : SH.artHazards;
   const { HEROES, RARITIES, ENEMIES, WORLDS, BOSSES } = data;
   const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, lowerLimb, glow } = draw;
@@ -153,6 +154,7 @@
 
   // ---------- enemies ----------
 
+  const HIT_FLASH = 0.12; // seconds
   const FLY_HEIGHT = 44; // flying enemies hover this far above the ground (their shadow stays on it)
 
   const ENEMY_ART = Object.assign({
@@ -213,7 +215,7 @@
       ell(P, 17, -7, 3.5, 3, '#f2e8ff');
       P.ctx.restore();
     },
-  }, sprites.ENEMY_ART, bossArt.BOSS_ART);
+  }, sprites.ENEMY_ART, bossArt.BOSS_ART, bossArt1.BOSS_ART);
 
   // Telegraph of an ordinary enemy: the ground zone the coming blow covers, drawn under him (world space). A boss's
   // warnings are the boxes of b.hazards (art_hazards.js).
@@ -270,6 +272,7 @@
       walk: e.state === 'idle' && !roar,
       ph: e.x * 0.08,
       roar,
+      t,
     };
     const lift = b.map ? e.y : 0; // a level enemy's floor; in the arena a leaping beast's warnings stay on the ground
     if (winding && !boss && !e.decoy) {
@@ -280,6 +283,7 @@
     }
     const tint = winding ? 0.3 + 0.4 * (0.5 + 0.5 * Math.sin(t * 28)) : 0;
     const P = pen(ctx, 40 + e.id, t, tint, hueOf(e, b.world));
+    if (b.time < e.hitAt + HIT_FLASH) P.flash = 0.65; // a boss just hit goes pale for a blink
     backlight(ctx, b.world, e.x, GROUND_Y - e.y - (def.flying ? FLY_HEIGHT : 0) - bd.h / 2, Math.max(bd.hw * 1.6, bd.h * 0.8));
     if (!(b.map && def.flying)) {
       ctx.fillStyle = 'rgba(0,0,0,0.3)';

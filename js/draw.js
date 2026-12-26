@@ -39,7 +39,8 @@
   function col(P, c) {
     if (c[0] !== '#') return c;
     const hued = P.hue ? mix(c, P.hue.color, P.hue.k) : c;
-    return P.tint > 0 ? mix(hued, RED, P.tint) : hued;
+    const tinted = P.tint > 0 ? mix(hued, RED, P.tint) : hued;
+    return P.flash ? mix(tinted, '#ffffff', P.flash) : tinted;
   }
 
   function ellPts(cx, cy, rx, ry, n) {

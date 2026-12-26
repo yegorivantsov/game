@@ -267,6 +267,7 @@
     if (rand(b) < b.stats.critChance) dmg *= TUNING.CRIT_MULT;
     if (boss) dmg *= TUNING.BOSS_DAMAGE_TAKEN[e.phase - 1];
     e.hp -= dmg;
+    if (boss) e.hitAt = b.time; // the art flashes him
     if (!e.dummy && knock) {
       const rooted = boss && bossList.byId(e.type).movement.style === 'rooted';
       const scale = rooted ? 0 : boss ? TUNING.BOSS_KNOCKBACK_SCALE : 1;
