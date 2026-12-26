@@ -5,7 +5,7 @@
   const SH = (root.SH = root.SH || {});
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
   const kit = typeof require !== 'undefined' ? require('./boss_kit.js') : SH.bossKit;
-  const { INK, mix, lerp, ell, shape, limb, lowerLimb, glow } = draw;
+  const { INK, mix, lerp, ell, shape, limb, lowerLimb, glow, halo } = draw;
   const { step, sway, moves, line, dot, eye, teeth } = kit;
 
   const BOSS_ART = {
@@ -149,7 +149,7 @@
       const dark = mix(rock, '#000000', 0.38);
       const lava = tp >= 3 ? '#ff4a1a' : '#ffa42a';
       const br = sway(a, 1.8, 3);
-      glow(P.ctx, 0, -84, 100 + tp * 12, lava, 0.14 + tp * 0.07);
+      halo(P.ctx, 0, -84, 100 + tp * 12, '255,140,40', 0.14 + tp * 0.07);
       for (const s of [-1, 1]) {
         const x = s * 30 + step(a, s > 0 ? 0 : Math.PI, 9);
         shape(P, [[s * 14 - 14, -62], [s * 14 + 14, -62], [x + 20, -2], [x - 20, -2]], dark, true);
@@ -199,7 +199,7 @@
       const dark = mix(robe, '#000000', 0.35);
       const magic = e.attack === 'frostFloor' ? '#9ae8ff' : '#c06aff';
       P.ctx.translate(0, -5 + sway(a, 2.6, 4) - Math.abs(step(a, 0, 3)));
-      glow(P.ctx, 0, -80, 85 + tp * 14, '#a05aff', 0.12 + tp * 0.06);
+      halo(P.ctx, 0, -80, 85 + tp * 14, '160,90,255', 0.12 + tp * 0.06);
       const hem = step(a, 1, 6) + sway(a, 3, 3);
       shape(P, [[-26, -102], [-44 + hem, -14], [-20, -30], [-6, -96]], '#8ad0f0', true); // cape
       shape(P, [[-26, -2], [-36 + hem, -6], [-14, -96], [20, -96], [34, -6], [22, -1], [10, -12], [0, -1], [-12, -12]], robe, true);
@@ -325,7 +325,7 @@
           dot(P, kx, ky, 4.5, '#7af4ff');
         }
       }
-      glow(P.ctx, -10, -60, 80, '#ff8ae8', 0.4);
+      halo(P.ctx, -10, -60, 80, '255,138,232', 0.4);
       ell(P, -16, -50 + br * 0.5, 44, 34 + br * 0.5, body);
       for (const [x, y, h, w] of [[-52, -62, 22, 15], [-36, -76, 34, 17], [-14, -80, 46, 19], [10, -74, 30, 16]]) {
         const tall = h + a.roar * 8 + br;
@@ -359,7 +359,7 @@
       const bolt = m.wind('lightning');
       const diving = m.go('swoop');
       const beat = sway(a, 5, 18) + step(a, 0, 8);
-      glow(P.ctx, 0, -50, 110, '#a8d0ff', 0.3 + bolt * 0.35);
+      halo(P.ctx, 0, -50, 110, '168,208,255', bolt ? 0.65 : 0.3);
       // wing: tip and the lower feathers, mirrored to each side of the body
       let tip = [118, -76 + beat];
       if (swoop) tip = [86, -148];
@@ -408,7 +408,7 @@
       const reap = m.wind('reapStrike');
       const wave = m.wind('scytheWave');
       const raise = m.wind('raiseSkeleton');
-      glow(P.ctx, 0, -70, 90, '#7affb8', 0.3);
+      halo(P.ctx, 0, -70, 90, '122,255,184', 0.3);
       if (raise) {
         glow(P.ctx, 62, -10, 60, '#5aff9a', 0.9);
         ell(P, 62, -4, 40 * raise, 8, '#5aff9a');

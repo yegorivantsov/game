@@ -1,6 +1,6 @@
 'use strict';
 // Sprites for the enemies added after the demo (skeleton, imp, bat), the ember projectile and the blink and impact
-// effects. The bosses are in sprites_bosses.js and art_bosses.js.
+// effects. The bosses are in sprites_bosses.js and sprites_bosses_2.js.
 // js/art.js merges these tables into its own. Every enemy sprite is `(P, e, a)`: P is the hand-drawn pen (colour hue and
 // red telegraph tint already handled by draw.pen), e the enemy, a = {wind 0..1 (winding up), strike 1..0 (recovering),
 // walk, ph (walk phase), roar}. The origin is the enemy's feet, facing +x, up is -y. Draws only through P.ctx.

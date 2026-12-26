@@ -104,7 +104,7 @@ npm run e2e                             # тест в браузере (Playwrig
 | `js/bosses.js`, `js/boss_moves.js`, `js/hazards.js` | поведение боссов, виды атак, отмеченные красным зоны |
 | `js/specials.js` | спецприёмы героев и их названия |
 | `js/draw.js`, `js/art.js` | рисование: перо, сцена, герои, враги, эффекты |
-| `js/sprites.js`, `js/art_bosses.js`, `js/art_hazards.js` | спрайты новых врагов и боссов, рисование атак |
+| `js/sprites.js`, `js/sprites_bosses.js`, `js/sprites_bosses_2.js`, `js/boss_kit.js`, `js/art_hazards.js` | спрайты новых врагов и пятнадцати боссов, рисование атак |
 | `js/sprites_heroes.js` | снаряжение шести героев, шесть видов оружия, эффекты спецприёмов |
 | `js/flow.js`, `js/actions.js`, `js/hub.js`, `js/screens.js`, `js/ui.js`, `js/main.js` | экраны, действия меню, цикл игры |
 | `tools/sim.js`, `tools/bot.js`, `tools/reach.js` | баланс боссов, бот, проверка проходимости уровней |
@@ -122,7 +122,7 @@ npm run e2e                             # тест в браузере (Playwrig
   Новый `special` нужно реализовать в `js/specials.js` (функция `use` и имя в `NAMES`) и нарисовать в `SPECIAL_ART` (`js/sprites_heroes.js`).
 - Оружие: добавьте запись в `WEAPONS` (`type`, `name`, `baseDamage`, `reach`, `ranged`, `cooldown`) и рисунок в `WEAPON_ART` в `js/sprites_heroes.js`.
 - Враг: запись в `ENEMIES` (роль `melee`, `fast` или `ranged`), плюс `ENEMY_ART` в `js/sprites.js` (или `js/art.js`) и `ENEMY_BODY`, `ENEMY_REACH`, `ENEMY_COOLDOWN` в `TUNING` (`js/combat.js`);
-  без них тесты и бой упадут сразу. Новый босс: запись в `js/boss_list.js` и рисунок в `js/art_bosses.js`; новый вид атаки: в `TYPES` (`js/boss_moves.js`).
+  без них тесты и бой упадут сразу. Новый босс: запись в `js/boss_list.js` и рисунок в `js/sprites_bosses.js` или `js/sprites_bosses_2.js`; новый вид атаки: в `TYPES` (`js/boss_moves.js`).
 - После правок запустите `npm test`, `npm run sim -- --check` и `npm run e2e`.
 
 ## English
@@ -192,8 +192,8 @@ be finished and everything on it reached (real engine moves, no enemies).
 enemies, rarities, economy), `js/rules.js` / `js/economy.js` / `js/save.js` (formulas, chests and rewards, save v3 and the older upgrades),
 `js/platform.js` / `js/platform_goals.js` (platform movement; objectives, hazards, flags, the door), `js/level_view.js` /
 `js/art_platform.js` (camera, objective line and arrow; drawing the map), `js/combat.js` (the battle and regular enemies), `js/bosses.js` (how a boss
-behaves), `js/boss_moves.js` (the attack types), `js/hazards.js` (the marked red boxes), `js/specials.js` (hero specials), `js/draw.js` and `js/art.js` (drawing), `js/sprites.js` (newer enemy and
-boss sprites, projectiles), `js/art_bosses.js` / `js/art_hazards.js` (the other bosses; drawing the attacks), `js/sprites_heroes.js` (hero gear, the six weapons, special effects), `js/flow.js` / `js/actions.js` / `js/hub.js` /
+behaves), `js/boss_moves.js` (the attack types), `js/hazards.js` (the marked red boxes), `js/specials.js` (hero specials), `js/draw.js` and `js/art.js` (drawing), `js/sprites.js` (newer enemy
+sprites, projectiles), `js/sprites_bosses.js` / `js/sprites_bosses_2.js` / `js/boss_kit.js` (the fifteen bosses), `js/art_hazards.js` (drawing the attacks), `js/sprites_heroes.js` (hero gear, the six weapons, special effects), `js/flow.js` / `js/actions.js` / `js/hub.js` /
 `js/screens.js` / `js/ui.js` / `js/main.js` (screens, menu actions, the loop), `tools/` (boss check, bot, reachability check) and `tests/`.
 
 **Extending:**
@@ -204,6 +204,6 @@ boss sprites, projectiles), `js/art_bosses.js` / `js/art_hazards.js` (the other 
   plus a `SPECIAL_ART` entry.
 - *A weapon type:* a `WEAPONS` row and a `WEAPON_ART` entry in `js/sprites_heroes.js`.
 - *An enemy:* an `ENEMIES` row, an `ENEMY_ART` entry in `js/sprites.js` (or `js/art.js`) and `TUNING` entries (`ENEMY_BODY`, `ENEMY_REACH`,
-  `ENEMY_COOLDOWN` in `js/combat.js`). A new boss is a row in `js/boss_list.js` and a sprite in `js/art_bosses.js`; a new kind of attack goes into `TYPES`
+  `ENEMY_COOLDOWN` in `js/combat.js`). A new boss is a row in `js/boss_list.js` and a sprite in `js/sprites_bosses.js` or `js/sprites_bosses_2.js`; a new kind of attack goes into `TYPES`
   (`js/boss_moves.js`).
 - After a change run `npm test`, `npm run sim -- --check` and `npm run e2e`.

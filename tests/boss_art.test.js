@@ -8,8 +8,8 @@ const combat = require('../js/combat.js');
 const art = require('../js/art.js');
 const sprites = require('../js/sprites.js');
 
-const DRAWERS = Object.assign({}, require('../js/sprites_bosses.js').BOSS_ART);
-const IDS = data.BOSSES.slice(0, 8);
+const DRAWERS = Object.assign({}, require('../js/sprites_bosses.js').BOSS_ART, require('../js/sprites_bosses_2.js').BOSS_ART);
+const IDS = data.BOSSES;
 
 // A recording context that follows translate / rotate / scale, so path points come out in the boss's own frame.
 function tracker(points, styles) {

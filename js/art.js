@@ -12,8 +12,8 @@
   const sprites = typeof require !== 'undefined' ? require('./sprites.js') : SH.sprites;
   const heroArt = typeof require !== 'undefined' ? require('./sprites_heroes.js') : SH.spritesHeroes;
   const levelArt = typeof require !== 'undefined' ? require('./art_platform.js') : SH.artPlatform;
-  const bossArt = typeof require !== 'undefined' ? require('./art_bosses.js') : SH.artBosses;
   const bossArt1 = typeof require !== 'undefined' ? require('./sprites_bosses.js') : SH.spritesBosses;
+  const bossArt2 = typeof require !== 'undefined' ? require('./sprites_bosses_2.js') : SH.spritesBosses2;
   const hazardArt = typeof require !== 'undefined' ? require('./art_hazards.js') : SH.artHazards;
   const { HEROES, RARITIES, ENEMIES, WORLDS, BOSSES } = data;
   const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, lowerLimb, glow } = draw;
@@ -215,7 +215,7 @@
       ell(P, 17, -7, 3.5, 3, '#f2e8ff');
       P.ctx.restore();
     },
-  }, sprites.ENEMY_ART, bossArt.BOSS_ART, bossArt1.BOSS_ART);
+  }, sprites.ENEMY_ART, bossArt1.BOSS_ART, bossArt2.BOSS_ART);
 
   // Telegraph of an ordinary enemy: the ground zone the coming blow covers, drawn under him (world space). A boss's
   // warnings are the boxes of b.hazards (art_hazards.js).
