@@ -158,8 +158,8 @@ function drawOnce(b, t, skin) {
   return log;
 }
 
-// Level 1 (world 1) and level 66 (world 14, the strongest enemy tint): the telegraph is red in both.
-for (const level of [1, 66]) {
+// Level 1 and level 14 (the strongest enemy tint): the telegraph is red in both.
+for (const level of [1, 14]) {
   test(`every ENEMIES id has art and its windup telegraph is red: tinted sprite, ground zone and "!" badge (level ${level})`, () => {
     everyEnemyTelegraphIsRed(level);
   });
@@ -237,7 +237,7 @@ test('every boss row winds up red in its own tint, for every attack and phase', 
   const tints = new Set();
   data.BOSSES.forEach((row, i) => {
     const def = data.ENEMIES.find((d) => d.id === row.archetype);
-    const level = 5 * (i + 1);
+    const level = i + 1;
     if (row.tint) tints.add(row.tint.k);
     for (const phase of [1, 3]) {
       for (const attack of def.attacks) {
@@ -259,11 +259,11 @@ test('the volley, meteor and pounce warnings mark the ground they threaten; the 
   const T = combat.TUNING;
   const zones = (b) => drawOnce(b, PEAK_T).filter((c) => c[0] === 'fillRect' && c[3] > 40);
   // volley: the line of fire in front of the sorcerer, as long as the bolts fly
-  const vb = enemyBattle('sorcerer', 'windup', 'volley', { level: 20 });
+  const vb = enemyBattle('sorcerer', 'windup', 'volley', { level: 4 });
   const ve = vb.enemies[0];
   assert.ok(zones(vb).some((c) => c[1] <= ve.x - T.VOLLEY_RANGE + 2 && close2(c[3], T.VOLLEY_RANGE)), 'volley zone reaches VOLLEY_RANGE in front');
   // meteor and pounce: a circle's worth of ground centred on the fixed target spot, not under the caster
-  for (const [type, attack, level, radius] of [['sorcerer', 'meteor', 20, T.METEOR_RADIUS], ['beast', 'pounce', 10, T.POUNCE_RADIUS]]) {
+  for (const [type, attack, level, radius] of [['sorcerer', 'meteor', 4, T.METEOR_RADIUS], ['beast', 'pounce', 2, T.POUNCE_RADIUS]]) {
     const b = enemyBattle(type, 'windup', attack, { level, phase: 2 });
     b.enemies[0].targetX = 400;
     const z = zones(b);
@@ -271,7 +271,7 @@ test('the volley, meteor and pounce warnings mark the ground they threaten; the 
     b.enemies[0].targetX = 1200;
     assert.notDeepEqual(zones(b), z, `${attack}: the zone follows targetX`);
   }
-  const calm = enemyBattle('sorcerer', 'idle', null, { level: 20 });
+  const calm = enemyBattle('sorcerer', 'idle', null, { level: 4 });
   calm.projectiles.push({ id: 99, owner: 'enemy', kind: 'volley', x: 800, y: T.VOLLEY_Y, vx: -400, damage: 1 });
   const bolt = setFills(drawOnce(calm, 1.0));
   calm.projectiles[0].kind = 'spore';
@@ -279,7 +279,7 @@ test('the volley, meteor and pounce warnings mark the ground they threaten; the 
 });
 
 test('the meteor and pounce impact effects are drawn, and an airborne beast is drawn above the ground', () => {
-  const b = enemyBattle('beast', 'idle', null, { level: 10, phase: 1 });
+  const b = enemyBattle('beast', 'idle', null, { level: 2, phase: 1 });
   const base = drawOnce(b, 1.0).length;
   b.events = [{ type: 'impact', x: 800, y: 0 }];
   assert.ok(drawOnce(b, 1.0).length > base);
@@ -294,7 +294,7 @@ test('the meteor and pounce impact effects are drawn, and an airborne beast is d
 });
 
 test('the shockwave warning covers the ground on both sides of the golem; the wave itself has its own sprite', () => {
-  const b = enemyBattle('golem', 'windup', 'shockwave', { level: 15 });
+  const b = enemyBattle('golem', 'windup', 'shockwave', { level: 3 });
   const e = b.enemies[0];
   assert.equal(e.windupTotal, undefined, 'a hand-placed state has no windup length: art falls back to the row');
   const zone = drawOnce(b, PEAK_T).filter((c) => c[0] === 'fillRect' && c[3] >= combat.TUNING.SHOCKWAVE_RANGE * 2);
@@ -307,7 +307,7 @@ test('the shockwave warning covers the ground on both sides of the golem; the wa
   e.windupTotal = e.timer * 4;
   assert.notDeepEqual(alpha(drawOnce(b, PEAK_T)), late);
 
-  const calm = enemyBattle('golem', 'idle', null, { level: 15 });
+  const calm = enemyBattle('golem', 'idle', null, { level: 3 });
   calm.projectiles.push({ id: 99, owner: 'enemy', kind: 'shockwave', x: 800, y: combat.TUNING.SHOCKWAVE_Y, vx: 380, damage: 1 });
   const wave = setFills(drawOnce(calm, 1.0));
   calm.projectiles[0].kind = 'spore';
@@ -496,7 +496,7 @@ const setFills = (log) => log.filter((e) => e[0] === 'set fillStyle').map((e) =>
 test("a battle is drawn with its world's palette", () => {
   const [w1, w3] = [data.WORLDS[0].palette, data.WORLDS[2].palette];
   const world1 = setFills(drawOnce(combat.createBattle({ heroId: 'lirel', levelIndex: 1, seed: 1 }), 1.0));
-  const world3 = setFills(drawOnce(combat.createBattle({ heroId: 'lirel', levelIndex: 11, seed: 1 }), 1.0));
+  const world3 = setFills(drawOnce(combat.createBattle({ heroId: 'lirel', levelIndex: 3, seed: 1 }), 1.0));
   assert.ok(world1.includes(w1.grass) && !world1.includes(w3.grass));
   assert.ok(world3.includes(w3.grass) && !world3.includes(w1.grass));
 });
@@ -519,8 +519,8 @@ test('world enemy tint changes the sprite; world 1 and the troll stay untinted',
   const goblinSkin = '#8cc450';
   const fills = (level) => setFills(drawOnce(enemyBattle('goblin', 'idle', null, { level }), 1.0));
   assert.ok(fills(1).includes(goblinSkin));
-  assert.ok(!fills(16).includes(goblinSkin), 'world 4 goblin is tinted');
-  const tinted = fills(16).filter((c) => !fills(1).includes(c));
+  assert.ok(!fills(4).includes(goblinSkin), 'world 4 goblin is tinted');
+  const tinted = fills(4).filter((c) => !fills(1).includes(c));
   assert.ok(tinted.length > 5);
   // a boss wears its own boss-row tint: same troll art, world 2's snapper differs from world 1's troll
   const bossFills = (level, id) => {
@@ -529,7 +529,7 @@ test('world enemy tint changes the sprite; world 1 and the troll stay untinted',
     return setFills(drawOnce(b, 1.0));
   };
   assert.ok(bossFills(1, 'troll').includes('#7f8a6c'));
-  assert.ok(!bossFills(6, 'marshSnapper').includes('#7f8a6c'));
+  assert.ok(!bossFills(2, 'marshSnapper').includes('#7f8a6c'));
 });
 
 test('draw.pen mixes the hue before the red telegraph tint', () => {

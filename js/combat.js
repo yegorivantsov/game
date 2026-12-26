@@ -58,7 +58,6 @@
     ENEMY_RECOVER: 0.35, // 'attack' state duration after the blow
     SPAWN_DELAY: 0.6, // seconds before a fresh enemy may start its first attack
     SPAWN_MIN_GAP: 300, // enemies never spawn closer than this to the hero
-    WAVE_DELAY: 1.0,
     RANGED_KEEP: 240,
     RANGED_BAND: 40,
     // a ranged enemy's attack name is its projectile kind
@@ -124,13 +123,6 @@
     return def;
   }
 
-  function levelWaves(levelIndex) {
-    const level = LEVELS.find((l) => l.index === levelIndex);
-    if (!level) throw new Error(`combat: unknown levelIndex ${levelIndex}`);
-    const boss = BOSSES.find((x) => x.id === level.boss);
-    return boss ? [[{ enemy: boss.archetype, count: 1, bossId: boss.id }]] : level.waves;
-  }
-
   function createBattle(opts) {
     const hero = HEROES.find((h) => h.id === opts.heroId);
     if (!hero) throw new Error(`combat: unknown heroId '${opts.heroId}'`);
@@ -141,8 +133,8 @@
     const heroLevel = opts.heroLevel || 0;
     const levelMult = rules.heroLevelMult(heroLevel);
     const levelIndex = opts.levelIndex === undefined ? 1 : opts.levelIndex;
-    const onMap = opts.map !== undefined; // a platform level (platform.js) instead of the arena's waves
-    levelWaves(levelIndex); // throws for an unknown level before anything is built
+    const onMap = opts.map !== undefined; // a platform climb (platform.js) instead of the boss arena
+    if (rules.worldOf(levelIndex) === null) throw new Error(`combat: unknown levelIndex ${levelIndex}`);
     const deaths = opts.deaths || 0;
     const maxHp = hero.hp * levelMult * (1 + rules.stoneBonus(stones, 'health'));
     const baseDamage =
@@ -155,7 +147,7 @@
       heroId: hero.id,
       levelIndex,
       world: (onMap && opts.world) || rules.worldOf(levelIndex),
-      stage: onMap ? 1 : rules.stageOf(levelIndex),
+      stage: onMap ? 1 : rules.BOSS_STAGE, // what enemies are scaled by
       deaths,
       skinRarity: opts.skinRarity === undefined ? null : opts.skinRarity,
       rng: (opts.seed || 0) >>> 0,
@@ -195,15 +187,11 @@
       },
       enemies: [],
       projectiles: [],
-      wave: 1,
-      waveCount: 0,
-      waveTimer: -1,
       coinsEarned: 0,
       events: [],
     };
-    b.waveCount = onMap ? 1 : levelWaves(levelIndex).length;
     if (onMap) goals.setup(b, opts.map, opts.roster || {}, api);
-    else spawnWave(b);
+    else spawnBoss(b);
     return b;
   }
 
@@ -246,24 +234,12 @@
     return e;
   }
 
-  function spawnWave(b) {
-    b.enemies = b.enemies.filter((e) => e.state !== 'dead');
-    const groups = levelWaves(b.levelIndex)[b.wave - 1] || [];
-    const W = TUNING.ARENA_W;
-    let i = 0;
-    for (const g of groups) {
-      for (let k = 0; k < g.count; k++, i++) {
-        const hw = body(g.enemy).hw;
-        const offset = hw + 40 + rand(b) * 120 + Math.floor(i / 2) * 60;
-        let x = i % 2 === 0 ? W - offset : offset;
-        if (Math.abs(x - b.hero.x) < TUNING.SPAWN_MIN_GAP) x = W - x; // mirror to the far edge
-        if (Math.abs(x - b.hero.x) < TUNING.SPAWN_MIN_GAP) x = b.hero.x < W / 2 ? W - hw : hw;
-        spawnEnemy(b, g.enemy, x, g.bossId);
-      }
-    }
+  // The arena fight: the level's boss comes in at the far end from the hero, who starts near the left.
+  function spawnBoss(b) {
+    const boss = BOSSES.find((x) => x.id === LEVELS[b.levelIndex - 1].boss);
+    const x = TUNING.ARENA_W - body(boss.archetype).hw - 40 - rand(b) * 120;
+    spawnEnemy(b, boss.archetype, x, boss.id);
   }
-
-  // ---------- damage ----------
 
   function hurtHero(b, amount, srcX) {
     const h = b.hero;
@@ -490,13 +466,9 @@
       return;
     }
     if (b.enemies.some(alive)) return;
-    if (b.wave >= b.waveCount) {
-      b.status = 'won';
-      b.coinsEarned = rules.levelCoins(b.stage, b.world);
-      emit(b, 'win', h.x, h.y);
-    } else if (b.waveTimer < 0) {
-      b.waveTimer = TUNING.WAVE_DELAY;
-    }
+    b.status = 'won';
+    b.coinsEarned = rules.worldReward(b.world);
+    emit(b, 'win', h.x, h.y);
   }
 
   function substep(b, input, dt, first) {
@@ -510,13 +482,6 @@
     for (const e of b.enemies) if (alive(e) && !e.dummy) ai.update(b, e, dt);
     ai.finalize(b);
     b.time += dt;
-    if (b.waveTimer >= 0) {
-      b.waveTimer -= dt;
-      if (b.waveTimer < 0) {
-        b.wave += 1;
-        spawnWave(b);
-      }
-    }
     checkEnd(b);
   }
 

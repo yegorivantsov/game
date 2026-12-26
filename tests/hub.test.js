@@ -18,7 +18,7 @@ function appFor(highest, level) {
     screen: 'hub',
     save: s,
     hubTab: 'map',
-    sel: { world: 1, level },
+    sel: { level },
     pages: { weapons: 0, stones: 0, skins: 0 },
     clock: 10,
     card: null,
@@ -27,61 +27,92 @@ function appFor(highest, level) {
   };
 }
 
-test('the map: 15 chips and 5 level nodes stay on screen and clear of the play button, in every world', () => {
-  for (let world = 1; world <= 15; world++) {
-    const app = appFor(75, (world - 1) * 5 + 1);
-    const items = hub.build(app).items;
-    const chips = items.filter((it) => /^world:\d+$/.test(it.id));
-    const nodes = items.filter((it) => /^level:\d+$/.test(it.id));
-    assert.equal(chips.length, 15);
-    assert.equal(nodes.length, 5);
-    for (const it of [...chips, ...nodes]) {
+test('the map: 15 level tiles stay on screen and clear of each other and of the play button', () => {
+  for (let level = 1; level <= 15; level++) {
+    const items = hub.build(appFor(15, level)).items;
+    const tiles = items.filter((it) => /^level:\d+$/.test(it.id));
+    assert.equal(tiles.length, 15);
+    assert.equal(items.filter((it) => /^world:/.test(it.id)).length, 0);
+    for (const it of tiles) {
       assert.ok(inside(it.rect), `${it.id} inside the screen`);
       assert.equal(overlap(it.rect, PLAY), false, `${it.id} clear of the play button`);
+      for (const other of tiles) assert.ok(it === other || !overlap(it.rect, other.rect), `${it.id} / ${other.id}`);
     }
     const play = items.find((it) => it.id === 'play');
     assert.deepEqual(play.rect, PLAY);
-    for (const a of [...chips, ...nodes]) {
-      for (const b of [...chips, ...nodes]) assert.ok(a === b || !overlap(a.rect, b.rect), `${a.id} / ${b.id}`);
-    }
-    for (const it of items) assert.equal(overlap(it.rect, PLAY) && it.id !== 'play', false, it.id);
+    assert.equal(play.label, `Play level ${level}`);
   }
 });
 
-test('world chips: enabled iff unlocked, locked ones carry the why text and the keyboard can reach them', () => {
-  const app = appFor(7, 7);
-  const items = hub.build(app).items;
-  for (let w = 1; w <= 15; w++) {
-    const chip = items.find((it) => it.id === `world:${w}`);
-    assert.equal(chip.enabled, flow.isWorldUnlocked(app.save, w));
-    assert.equal(ui.isFocusable(chip), true);
-    if (!chip.enabled) assert.equal(chip.why, `Beat the World ${w - 1} boss first`);
+test('level tiles: enabled iff unlocked, locked ones say why and the keyboard can reach them', () => {
+  const items = hub.build(appFor(7, 7)).items;
+  for (let n = 1; n <= 15; n++) {
+    const tile = items.find((it) => it.id === `level:${n}`);
+    assert.equal(tile.enabled, n <= 7);
+    assert.equal(ui.isFocusable(tile), true);
+    if (!tile.enabled) assert.equal(tile.why, `Beat level ${n - 1} first`);
   }
-  assert.equal(ui.navigate(items, 'world:2', 'right'), 'world:3'); // onto the locked chip
+  assert.equal(ui.navigate(items, 'level:7', 'right'), 'level:8'); // onto the locked tile
+  assert.equal(ui.navigate(items, 'level:2', 'down'), 'level:7');
 });
 
 test('the card screen is one full-screen item and the result of The End offers only the map', () => {
-  const app = appFor(75, 75);
+  const app = appFor(15, 15);
   app.screen = 'card';
-  app.card = { levelIndex: 71, t0: 9 };
+  app.card = { levelIndex: 15, t0: 9, phase: 'climb' };
   const card = screens.build(app);
   assert.deepEqual(card.items.map((it) => it.id), ['cardgo']);
   assert.deepEqual(card.items[0].rect, { x: 0, y: 0, w: ui.W, h: ui.H });
   app.screen = 'result';
-  app.result = { won: true, kind: 'end', levelIndex: 75, coins: 1, item: null, t0: 0 };
+  app.result = { won: true, kind: 'end', levelIndex: 15, coins: 1, item: null, t0: 0 };
   app.clock = 20;
   const end = screens.build(app);
   assert.deepEqual(end.items.map((it) => [it.id, it.label]), [['hub', 'Back to the map']]);
   app.result.kind = 'world';
-  app.result.levelIndex = 70;
-  app.save.progress.highestLevel = 75;
-  assert.equal(screens.build(app).items[0].label, 'Next world');
+  app.result.levelIndex = 14;
+  assert.equal(screens.build(app).items[0].label, 'Next level');
 });
 
 test('backdropWorld follows the card, the result or the selected level', () => {
-  const app = appFor(75, 12);
+  const app = appFor(15, 3);
   assert.equal(screens.backdropWorld(app), 3);
   app.screen = 'card';
-  app.card = { levelIndex: 71, t0: 0 };
-  assert.equal(screens.backdropWorld(app), 15);
+  app.card = { levelIndex: 12, t0: 0 };
+  assert.equal(screens.backdropWorld(app), 12);
+});
+
+// What a screen writes: every fillText of its decor.
+function words(app) {
+  const out = [];
+  const ctx = new Proxy(
+    {},
+    {
+      get(t, name) {
+        if (name === 'createLinearGradient' || name === 'createRadialGradient') return () => ({ addColorStop() {} });
+        if (name in t) return t[name];
+        return (...args) => name === 'fillText' && out.push(args[0]);
+      },
+      set(t, name, v) {
+        t[name] = v;
+        return true;
+      },
+    }
+  );
+  screens.build(app).decor(ctx, 1);
+  return out.join(' | ');
+}
+
+test('the level card says what to do, the boss card names the boss', () => {
+  const app = appFor(15, 3);
+  app.screen = 'card';
+  app.card = { levelIndex: 3, t0: 9, phase: 'climb' };
+  const climb = words(app);
+  assert.match(climb, /LEVEL 3/);
+  assert.match(climb, /Ember Caves/);
+  assert.match(climb, /lift down and hit the lever/);
+  app.card = { levelIndex: 3, t0: 9, phase: 'boss', coins: 12 };
+  const boss = words(app);
+  assert.match(boss, /The door is open!/);
+  assert.match(boss, /Magma Golem/);
+  assert.match(boss, /\+12 coins/);
 });

@@ -217,51 +217,56 @@ test('the boss reward is a weapon of the selected hero own type, >= Rare in worl
   assert.equal(r.item.type, 'staff');
   assert.ok(r.item.rarity >= 2);
   assert.ok(s.weapons.some((w) => w.uid === r.item.uid));
-  assert.equal(r.worldCleared, true);
   assert.equal(r.complete, false);
 });
 
-test('grantLevelReward on levels 1-4 uses normal odds', () => {
+test('a level also gives a chest item for the climb, at normal odds, next to the boss weapon', () => {
   const s = defaultSave();
+  const owned = s.weapons.length;
   const r = economy.grantLevelReward(s, 1, zero);
-  assert.equal(r.item.rarity, 0);
-  assert.equal(s.coins, 40);
-  assert.equal(s.pity, 1);
+  assert.equal(r.chest.kind, 'weapon');
+  assert.equal(r.chest.rarity, 0);
+  assert.equal(r.item.kind, 'weapon');
+  assert.equal(r.item.rarity, 2);
+  assert.equal(s.weapons.length, owned + 2);
+  assert.equal(s.coins, rules.worldReward(1));
+  assert.equal(s.pity, 2);
 });
 
-test('grantLevelReward(save,5,...) adds 293 coins, raises highestLevel only when higher', () => {
+test('coins picked up on the climb are paid on their own, scaled by the world', () => {
+  const s = defaultSave();
+  assert.deepEqual(economy.grantPickedCoins(s, 1, 7), { ok: true, coins: 28 });
+  assert.equal(s.coins, 28);
+  assert.deepEqual(economy.grantPickedCoins(s, 2, 10), { ok: true, coins: 60 });
+  assert.equal(s.coins, 88);
+  for (const junk of [undefined, -3, NaN]) assert.deepEqual(economy.grantPickedCoins(s, 1, junk), { ok: true, coins: 0 });
+  assert.equal(s.coins, 88);
+  assert.deepEqual(economy.grantPickedCoins(s, 16, 3), { ok: false, reason: 'missing' });
+  assert.equal(s.progress.highestLevel, 1, 'picking up coins unlocks nothing');
+});
+
+test('grantLevelReward pays the whole world reward and raises highestLevel only when higher', () => {
   const s = defaultSave();
   s.coins = 7;
-  const r = economy.grantLevelReward(s, 5, zero);
-  assert.equal(r.coins, 293);
-  assert.equal(s.coins, 300);
-  assert.equal(s.progress.highestLevel, 6); // the next world's first level
-  assert.equal(r.worldCleared, true);
+  const r = economy.grantLevelReward(s, 1, zero);
+  assert.equal(r.coins, 524);
+  assert.equal(s.coins, 531);
+  assert.equal(s.progress.highestLevel, 2);
   assert.equal(r.item.type, 'bow'); // lirel's own type
   assert.ok(r.item.rarity >= 2);
 
   const t = defaultSave();
   t.progress.highestLevel = 4;
-  const r2 = economy.grantLevelReward(t, 2, zero);
-  assert.equal(r2.worldCleared, false);
+  economy.grantLevelReward(t, 2, zero);
   assert.equal(t.progress.highestLevel, 4); // never lowered
   economy.grantLevelReward(t, 4, zero);
   assert.equal(t.progress.highestLevel, 5); // winning level 4 unlocks 5
-
-  const v = defaultSave();
-  v.progress.highestLevel = 9;
-  economy.grantLevelReward(v, 5, zero);
-  assert.equal(v.progress.highestLevel, 9); // replaying an old boss keeps progress
-
-  const u = defaultSave();
-  economy.grantLevelReward(u, 1, zero);
-  assert.equal(u.progress.highestLevel, 2); // winning level 1 unlocks 2
 });
 
 test('grantLevelReward rejects an unknown level without touching the save', () => {
   const s = defaultSave();
   const before = clone(s);
-  assert.deepEqual(economy.grantLevelReward(s, 76, zero), { ok: false, reason: 'missing' });
+  assert.deepEqual(economy.grantLevelReward(s, 16, zero), { ok: false, reason: 'missing' });
   assert.deepEqual(economy.grantLevelReward(s, 0, zero), { ok: false, reason: 'missing' });
   assert.deepEqual(economy.grantLevelReward(s, 1.5, zero), { ok: false, reason: 'missing' });
   assert.deepEqual(s, before);
@@ -287,7 +292,7 @@ test('recordDeath and rewards tolerate missing progress.deaths', () => {
   const t = defaultSave();
   t.progress = { highestLevel: 1 };
   assert.equal(economy.grantLevelReward(t, 1, zero).ok, true);
-  assert.equal(economy.recordDeath(t, 76).ok, false);
+  assert.equal(economy.recordDeath(t, 16).ok, false);
 });
 
 test('equipSkin equips an owned skin or clears with null', () => {
@@ -345,52 +350,51 @@ test('battleLoadout defaults: level 0 for a missing hero entry, no skin, fallbac
   assert.equal(economy.battleLoadout(s).skinRarity, null);
 });
 
-test('winning level 75 sets complete and keeps highestLevel 75', () => {
+test('winning level 15 sets complete and keeps highestLevel 15', () => {
   const s = defaultSave();
-  s.progress.highestLevel = 75;
-  const r = economy.grantLevelReward(s, 75, zero);
+  s.progress.highestLevel = 15;
+  const r = economy.grantLevelReward(s, 15, zero);
   assert.equal(r.ok, true);
   assert.equal(r.complete, true);
-  assert.equal(r.worldCleared, true);
   assert.equal(s.progress.complete, true);
-  assert.equal(s.progress.highestLevel, 75);
-  assert.equal(r.coins, rules.levelCoins(5, 15));
+  assert.equal(s.progress.highestLevel, 15);
+  assert.equal(r.coins, rules.worldReward(15));
   const t = defaultSave();
   const r2 = economy.grantLevelReward(t, 5, zero);
   assert.equal(r2.complete, false);
   assert.equal(t.progress.complete, false);
 });
 
-test('grantLevelReward(save, 76) is refused and leaves the save unchanged', () => {
+test('grantLevelReward(save, 16) is refused and leaves the save unchanged', () => {
   const s = defaultSave();
-  s.progress.highestLevel = 75;
+  s.progress.highestLevel = 15;
   const before = clone(s);
-  assert.deepEqual(economy.grantLevelReward(s, 76, zero), { ok: false, reason: 'missing' });
+  assert.deepEqual(economy.grantLevelReward(s, 16, zero), { ok: false, reason: 'missing' });
   assert.deepEqual(s, before);
 });
 
-test('an old world replay pays that world and a world-2 win pays world-2 coins', () => {
+test('an old level replay pays that level and keeps progress', () => {
   const s = defaultSave();
-  s.progress.highestLevel = 6;
+  s.progress.highestLevel = 2;
   economy.grantLevelReward(s, 1, zero);
-  assert.equal(s.coins, 40);
-  assert.equal(s.progress.highestLevel, 6);
+  assert.equal(s.coins, 524);
+  assert.equal(s.progress.highestLevel, 2);
   const t = defaultSave();
-  t.progress.highestLevel = 6;
-  const r = economy.grantLevelReward(t, 6, zero);
-  assert.equal(r.coins, 56);
-  assert.equal(t.progress.highestLevel, 7);
+  t.progress.highestLevel = 2;
+  const r = economy.grantLevelReward(t, 2, zero);
+  assert.equal(r.coins, rules.worldReward(2));
+  assert.equal(t.progress.highestLevel, 3);
 });
 
 test('boss weapon floors by world', () => {
   for (const [level, rarity] of [
-    [5, 2],
-    [10, 2],
-    [20, 3],
-    [35, 4],
-    [50, 5],
-    [65, 6],
-    [75, 6],
+    [1, 2],
+    [2, 2],
+    [4, 3],
+    [7, 4],
+    [10, 5],
+    [13, 6],
+    [15, 6],
   ]) {
     const s = defaultSave();
     const item = economy.grantLevelReward(s, level, zero).item;
@@ -457,7 +461,7 @@ test('new weapons inherit the best level of their type', () => {
 test('chest price follows the highest unlocked world', () => {
   const s = defaultSave();
   assert.equal(economy.chestPrice(s), 120);
-  s.progress.highestLevel = 6;
+  s.progress.highestLevel = 2;
   assert.equal(economy.chestPrice(s), 169);
   s.coins = 168;
   const before = clone(s);
@@ -467,8 +471,8 @@ test('chest price follows the highest unlocked world', () => {
   assert.equal(economy.buyChest(s, zero).ok, true);
   assert.equal(s.coins, 0);
   s.coins = 0;
-  economy.grantLevelReward(s, 1, zero); // replaying world 1 pays world-1 coins, price stays
-  assert.equal(s.coins, 40);
+  economy.grantLevelReward(s, 1, zero); // replaying level 1 pays world-1 coins, price stays
+  assert.equal(s.coins, 524);
   assert.equal(economy.chestPrice(s), 169);
   s.progress.highestLevel = 999; // hand-edited: treated as world 1, never NaN
   assert.equal(economy.chestPrice(s), 120);
@@ -496,16 +500,16 @@ test('freshUid never collides with an existing uid', () => {
 test('grantLevelReward reports firstClear: true only when the win is at the highest unlocked level', () => {
   const s = defaultSave();
   s.progress.highestLevel = 12;
-  assert.equal(economy.grantLevelReward(s, 10, zero).firstClear, false); // a boss replay
+  assert.equal(economy.grantLevelReward(s, 10, zero).firstClear, false); // a replay
   assert.equal(economy.grantLevelReward(s, 12, zero).firstClear, true);
   assert.equal(s.progress.highestLevel, 13);
   assert.equal(economy.grantLevelReward(s, 12, zero).firstClear, false);
   const t = defaultSave();
   t.progress.highestLevel = 5;
   assert.equal(economy.grantLevelReward(t, 5, zero).firstClear, true);
-  t.progress.highestLevel = 75;
-  const r = economy.grantLevelReward(t, 75, zero);
+  t.progress.highestLevel = 15;
+  const r = economy.grantLevelReward(t, 15, zero);
   assert.equal(r.firstClear, true);
   assert.equal(r.complete, true);
-  assert.equal(t.progress.highestLevel, 75);
+  assert.equal(t.progress.highestLevel, 15);
 });

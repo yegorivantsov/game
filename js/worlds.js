@@ -1,14 +1,9 @@
 'use strict';
-// World, boss and level tables: data only, no dependencies. js/data.js re-exports them.
-// A level is addressed everywhere by its global index 1..75: world = ceil(i / 5), stage = (i - 1) % 5 + 1.
-// Stage 5 of every world is its boss; stages 1-4 are three waves built from WAVE_TEMPLATE and the world's roster.
-// To add a world: one WORLDS row + one BOSSES row (the level rows are generated).
+// World and boss tables: data only, no dependencies. js/data.js re-exports them.
+// Each world is one level (its map is in js/levels.js) that ends in the world's boss.
+// To add a world: one WORLDS row + one BOSSES row + one map in js/levels.js.
 (function (root) {
   const SH = (root.SH = root.SH || {});
-
-  const STAGES_PER_WORLD = 5;
-  // Last wave of these stages swaps one melee enemy for the world's `extra` enemy.
-  const EXTRA_STAGES = [3, 4];
 
   // palette: the scenery colours (sky = top / middle / horizon, dirt = top / bottom, flowers = the two kinds, haze = the
   // mist colour over the layer bases, which should sit near the horizon colour). enemyTint / a boss's tint: {color, k}
@@ -417,64 +412,6 @@
     bossRow('shadowLord', 'Shadow Lord', 'sorcerer', hue('#9a2ae0', 0.33), { cooldownMult: 1.4, hpMult: 0.9, summon: { enemy: 'imp', count: 1 } }),
   ];
 
-  // Stages 1-4 as tuned on all fifteen worlds, with each enemy replaced by its roster slot.
-  const slot = (name, count) => ({ slot: name, count });
-  const WAVE_TEMPLATE = [
-    [
-      [slot('melee', 4)],
-      [slot('melee', 6), slot('fast', 2), slot('ranged', 2)],
-      [slot('melee', 2), slot('fast', 1), slot('ranged', 7)],
-    ],
-    [
-      [slot('melee', 2)],
-      [slot('melee', 4), slot('fast', 2), slot('ranged', 2)],
-      [slot('melee', 2), slot('fast', 2), slot('ranged', 1)],
-    ],
-    [
-      [slot('melee', 1)],
-      [slot('melee', 3), slot('fast', 2)],
-      [slot('melee', 2), slot('fast', 1), slot('ranged', 1)],
-    ],
-    [
-      [slot('melee', 1)],
-      [slot('melee', 2), slot('fast', 2), slot('ranged', 1)],
-      [slot('melee', 1), slot('fast', 3)],
-    ],
-  ];
-
-  function stageWaves(world, stage) {
-    const template = WAVE_TEMPLATE[stage - 1];
-    return template.map((wave, w) => {
-      const groups = wave.map((g) => ({ enemy: world.roster[g.slot], count: g.count }));
-      if (world.roster.extra && EXTRA_STAGES.includes(stage) && w === template.length - 1) {
-        const melee = groups.find((g, i) => wave[i].slot === 'melee');
-        melee.count -= 1;
-        groups.push({ enemy: world.roster.extra, count: 1 });
-        return groups.filter((g) => g.count > 0);
-      }
-      return groups;
-    });
-  }
-
-  function buildLevels(worlds) {
-    const levels = [];
-    worlds.forEach((world, wi) => {
-      for (let stage = 1; stage <= STAGES_PER_WORLD; stage++) {
-        const level = { index: wi * STAGES_PER_WORLD + stage, world: wi + 1, stage };
-        if (stage === STAGES_PER_WORLD) {
-          level.waves = [];
-          level.boss = world.boss;
-        } else {
-          level.waves = stageWaves(world, stage);
-        }
-        levels.push(level);
-      }
-    });
-    return levels;
-  }
-
-  const LEVELS = buildLevels(WORLDS);
-
-  SH.worlds = { WORLDS, BOSSES, WAVE_TEMPLATE, LEVELS, buildLevels };
+  SH.worlds = { WORLDS, BOSSES };
   if (typeof module !== 'undefined') module.exports = SH.worlds;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

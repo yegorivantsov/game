@@ -38,7 +38,7 @@ test('repairSave drops junk items, dangling uids and bad numbers', () => {
   assert.equal(s.equippedWeapon, 'w2');
   assert.equal(s.equippedSkin, null);
   assert.equal(s.heroes.bronn.level, 0);
-  assert.equal(s.progress.highestLevel, 75);
+  assert.equal(s.progress.highestLevel, 15);
   assert.deepEqual(s.progress.deaths, {});
 });
 
@@ -61,6 +61,7 @@ test('saveProblem accepts listed versions only', () => {
   assert.equal(flow.saveProblem(mk('{"version":2}'), 'k', [1, 2]), null);
   assert.equal(flow.saveProblem(mk('{"version":2}'), 'k', [1]), 'unreadable');
   assert.equal(flow.saveProblem(mk('{"version":3}'), 'k', [1, 2]), 'unreadable');
+  assert.equal(flow.saveProblem(mk('{"version":3}'), 'k', [1, 2, 3]), null);
   assert.equal(flow.saveProblem(mk('{"version":"1"}'), 'k', [1, 2]), 'unreadable');
   assert.equal(flow.saveProblem(mk('{"coins":5}'), 'k', [1, 2]), 'unreadable');
   assert.equal(flow.saveProblem(mk('{nope'), 'k', [1, 2]), 'unreadable');
@@ -157,14 +158,14 @@ test('repairSave keeps a migrated v1 save intact and owns every weapon type', ()
   };
   const storage = { getItem: () => JSON.stringify(raw), setItem() {} };
   const s = flow.repairSave(save.createStore(storage).load()).save;
-  assert.equal(s.version, 2);
+  assert.equal(s.version, 3);
   assert.equal(s.coins, 345);
   assert.equal(s.selectedHero, 'bronn');
   assert.equal(s.equippedWeapon, 'w7');
   assert.equal(s.equippedSkin, 'k9');
   assert.deepEqual(s.weapons.find((w) => w.uid === 'w7').stones, ['s8']);
-  assert.equal(s.progress.highestLevel, 5);
-  assert.equal(s.progress.deaths[5], 2);
+  assert.equal(s.progress.highestLevel, 1);
+  assert.deepEqual(s.progress.deaths, {});
   assert.equal(s.progress.complete, false);
   assert.equal(s.nextUid, 10 + data.WEAPONS.length - 3, 'one fresh uid per weapon type the v1 save lacked');
   for (const w of data.WEAPONS) assert.ok(s.weapons.some((x) => x.type === w.type), w.type);
@@ -198,14 +199,31 @@ test('battleOptions: good save, locked level, unknown level, deaths and seed', (
   assert.equal(ok.opts.heroId, 'lirel');
   assert.equal(ok.opts.weapon.type, 'bow');
   assert.equal(ok.opts.levelIndex, 1);
-  assert.equal('world' in ok.opts, false);
   assert.equal(ok.opts.deaths, 0);
   assert.equal(ok.opts.seed, 123);
   assert.deepEqual(flow.battleOptions(s, 3, 1), { ok: false, reason: 'locked' });
-  assert.deepEqual(flow.battleOptions(s, 6, 1), { ok: false, reason: 'locked' });
   assert.deepEqual(flow.battleOptions(s, 99, 1), { ok: false, reason: 'missing' });
   economy.recordDeath(s, 1);
   assert.equal(flow.battleOptions(s, 1, 1).opts.deaths, 1);
+});
+
+test('battleOptions: the climb has the level map and its world roster, the boss phase is the arena', () => {
+  const s = fresh();
+  s.progress.highestLevel = 3;
+  const climb = flow.battleOptions(s, 3, 1).opts;
+  assert.equal(climb.map, data.LEVELS[2].map);
+  assert.equal(climb.roster, data.WORLDS[2].roster);
+  const b = combat.createBattle(climb);
+  assert.equal(b.map.objects.filter((o) => o.kind === 'lever').length, 1);
+  assert.equal(b.world, 3);
+  assert.equal(b.stage, 1);
+  const boss = flow.battleOptions(s, 3, 1, 'boss').opts;
+  assert.equal(boss.map, undefined);
+  const a = combat.createBattle(boss);
+  assert.equal(a.map, undefined);
+  assert.equal(a.enemies[0].bossId, 'magmaGolem');
+  assert.equal(a.hero.hp, a.hero.maxHp, 'the boss fight starts at full health');
+  assert.deepEqual(flow.battleOptions(s, 4, 1, 'boss'), { ok: false, reason: 'locked' });
 });
 
 test('battleOptions survives a save that makes economy.battleLoadout throw', () => {
@@ -223,45 +241,28 @@ test('levels: unlocked by progress, next level stops after the last', () => {
   s.progress.highestLevel = 3;
   assert.equal(flow.isLevelUnlocked(s, 3), true);
   assert.equal(flow.nextLevel(1), 2);
-  assert.equal(flow.nextLevel(4), 5);
-  assert.equal(flow.nextLevel(5), 6); // across the world boundary
-  assert.equal(flow.nextLevel(74), 75);
-  assert.equal(flow.nextLevel(75), null);
-  assert.equal(flow.lastLevel(), 75);
-  assert.equal(flow.levelDef(6).world, 2);
-  assert.equal(flow.levelDef(76), undefined);
+  assert.equal(flow.nextLevel(14), 15);
+  assert.equal(flow.nextLevel(15), null);
+  assert.equal(flow.lastLevel(), 15);
+  assert.equal(flow.levelDef(6).world, 6);
+  assert.equal(flow.levelDef(16), undefined);
 });
 
-test('worlds: unlocked by the first level of the world, names and boss names', () => {
-  const s = fresh();
-  s.progress.highestLevel = 5;
-  assert.equal(flow.isWorldUnlocked(s, 1), true);
-  assert.equal(flow.isWorldUnlocked(s, 2), false);
-  s.progress.highestLevel = 6;
-  assert.equal(flow.isWorldUnlocked(s, 2), true);
-  assert.equal(flow.isWorldUnlocked(s, 3), false);
-  assert.equal(flow.isWorldUnlocked(s, 16), false);
-  assert.equal(flow.isWorldUnlocked(s, 0), false);
-  assert.deepEqual(
-    flow.worldLevels(2).map((l) => l.index),
-    [6, 7, 8, 9, 10]
-  );
-  assert.deepEqual(flow.worldLevels(16), []);
+test('level and boss names', () => {
   assert.equal(flow.worldName(1), 'Dark Forest');
   assert.equal(flow.worldName(15), 'Shadow Citadel');
   assert.equal(flow.worldName(16), null);
-  assert.equal(flow.bossName(5), 'Ancient Troll');
-  assert.equal(flow.bossName(10), 'Marsh Snapper');
-  assert.equal(flow.bossName(4), null);
-  assert.equal(flow.bossName(76), null);
+  assert.equal(flow.bossName(1), 'Ancient Troll');
+  assert.equal(flow.bossName(2), 'Marsh Snapper');
+  assert.equal(flow.bossName(16), null);
 });
 
-test('repairSave clamps highestLevel to 1..75', () => {
+test('repairSave clamps highestLevel to 1..15', () => {
   for (const [given, want] of [
-    [99, 75],
+    [99, 15],
     [0, 1],
     ['x', 1],
-    [42, 42],
+    [12, 12],
   ]) {
     const s = fresh();
     s.progress = { highestLevel: given, deaths: {} };
@@ -363,64 +364,30 @@ test('confirmReady: keyboard confirm is ignored for 0.7 s after entering result/
   for (const screen of ['title', 'hub', 'battle']) assert.equal(flow.confirmReady(screen, 10, 10), true);
 });
 
-// ---------- world flow (Task 9) ----------
+// ---------- level flow ----------
 
-test('worldSelection: highest unlocked level of an unlocked world, locked or missing otherwise', () => {
-  const s = fresh();
-  s.progress.highestLevel = 7;
-  assert.deepEqual(flow.worldSelection(s, 2), { ok: true, world: 2, level: 7 });
-  assert.deepEqual(flow.worldSelection(s, 1), { ok: true, world: 1, level: 5 });
-  assert.deepEqual(flow.worldSelection(s, 3), { ok: false, reason: 'locked' });
-  for (const w of [0, 16, 'x', 1.5, null]) assert.deepEqual(flow.worldSelection(s, w), { ok: false, reason: 'missing' });
-  s.progress.highestLevel = 75;
-  assert.deepEqual(flow.worldSelection(s, 15), { ok: true, world: 15, level: 75 });
-});
-
-test('worldSelection survives hand-edited highestLevel values', () => {
-  const s = fresh();
-  for (const v of [0, 'x', -3, NaN]) {
-    s.progress.highestLevel = v;
-    const r = flow.worldSelection(s, 2);
-    assert.equal(r.ok, false, `highestLevel ${v}`);
-  }
-});
-
-test('resultKind: level, world (boss) or end (level 75)', () => {
-  assert.equal(flow.resultKind(4), 'level');
-  assert.equal(flow.resultKind(5), 'world');
-  assert.equal(flow.resultKind(70), 'world');
-  assert.equal(flow.resultKind(74), 'level');
-  assert.equal(flow.resultKind(75), 'end');
-});
-
-test('celebration: a boss replay is a normal level result, the last level is always the end', () => {
-  assert.equal(flow.celebration(10, true), 'world');
-  assert.equal(flow.celebration(10, false), 'level');
-  assert.equal(flow.celebration(3, true), 'level');
-  assert.equal(flow.celebration(75, true), 'end');
-  assert.equal(flow.celebration(75, false), 'end');
+test('celebration: a first clear opens the next level, a replay is an ordinary win, level 15 is always the end', () => {
+  assert.equal(flow.celebration(3, true), 'world');
+  assert.equal(flow.celebration(3, false), 'level');
+  assert.equal(flow.celebration(15, true), 'end');
+  assert.equal(flow.celebration(15, false), 'end');
 });
 
 test('nextPlayable never offers a locked or missing level', () => {
   const s = fresh();
   s.progress.highestLevel = 12;
   assert.equal(flow.nextPlayable(s, 4), 5);
-  assert.equal(flow.nextPlayable(s, 10), 11);
+  assert.equal(flow.nextPlayable(s, 11), 12);
   assert.equal(flow.nextPlayable(s, 12), null);
-  s.progress.highestLevel = 75;
-  assert.equal(flow.nextPlayable(s, 74), 75);
-  assert.equal(flow.nextPlayable(s, 75), null);
+  s.progress.highestLevel = 15;
+  assert.equal(flow.nextPlayable(s, 14), 15);
+  assert.equal(flow.nextPlayable(s, 15), null);
   s.progress.highestLevel = 'x';
   assert.equal(flow.nextPlayable(s, 1), null);
 });
 
-test('needsCard: only stage 1 of a world', () => {
-  for (const i of [1, 6, 71]) assert.equal(flow.needsCard(i), true);
-  for (const i of [2, 5, 75, 0, 76]) assert.equal(flow.needsCard(i), false);
-});
-
 test('confirmReady ignores keyboard confirm for 0.7 s on the card screen', () => {
-  assert.equal(flow.CARD_TIME, 1.8);
+  assert.equal(flow.CARD_TIME, 2.6);
   assert.equal(flow.confirmReady('card', 10, 10.5), false);
   assert.equal(flow.confirmReady('card', 10, 10.7), true);
 });
@@ -448,24 +415,24 @@ test('canStart: only an existing unlocked level may start', () => {
 
 test('repairSave keeps only deaths for real levels with whole non-negative counts', () => {
   const s = fresh();
-  s.progress.deaths = { 5: 2, 7: 'x', 9: -50, 11: 1.5, 12: Infinity, 0: 3, 76: 1, abc: 2, 13: 0 };
+  s.progress.deaths = { 5: 2, 7: 'x', 9: -50, 11: 1.5, 12: Infinity, 0: 3, 16: 1, abc: 2, 13: 0 };
   const r = flow.repairSave(s);
   assert.equal(r.repaired, true);
   assert.deepEqual(s.progress.deaths, { 5: 2, 13: 0 });
   const ok = fresh();
-  ok.progress.deaths = { 5: 2, 75: 1 };
+  ok.progress.deaths = { 5: 2, 15: 1 };
   assert.equal(flow.repairSave(ok).repaired, false);
 });
 
 test('bad deaths never make enemies hit harder or NaN', () => {
   const s = fresh();
-  s.progress.highestLevel = 20;
+  s.progress.highestLevel = 12;
   s.progress.deaths = { 5: 'x', 6: -50 };
   flow.repairSave(s);
   for (const i of [5, 6]) assert.ok(flow.battleOptions(s, i, 1).opts.deaths === 0);
   // even unrepaired input is safe
   const bad = fresh();
-  bad.progress.highestLevel = 20;
+  bad.progress.highestLevel = 12;
   bad.progress.deaths = { 5: 'x', 6: -50 };
   for (const i of [5, 6]) {
     const m = require('../js/rules.js').mercyMultiplier(flow.deathsOn(bad, i));
@@ -473,20 +440,24 @@ test('bad deaths never make enemies hit harder or NaN', () => {
   }
 });
 
-test('migrationNotice names the Ancient Troll only for a v1 save stuck before World 2', () => {
-  const plain = 'Your saved game was updated for the 15 worlds.';
-  const troll = `${plain} Beat the Ancient Troll to open World 2!`;
-  const at = (h) => {
-    const s = fresh();
-    s.progress.highestLevel = h;
-    return flow.migrationNotice(s);
-  };
-  assert.deepEqual(at(5), { text: troll, good: true });
-  for (const h of [1, 3, 4, 6, 40, 75]) assert.deepEqual(at(h), { text: plain, good: true }, String(h));
+test('migrationNotice tells an upgraded player about the new levels', () => {
+  const n = flow.migrationNotice(fresh());
+  assert.deepEqual(n, { text: 'New: 15 platform levels! Your coins, weapons and heroes are kept.', good: true });
 });
 
-test('migrationNotice follows the data: the World 1 boss name', () => {
-  const s = fresh();
-  s.progress.highestLevel = 5;
-  assert.ok(flow.migrationNotice(s).text.includes(flow.bossName(5)));
+test('backupSlot: the usual key, or a second one when it already holds something else', () => {
+  const map = new Map();
+  const storage = { getItem: (k) => (map.has(k) ? map.get(k) : null) };
+  assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup');
+  map.set('k.backup', '{v2}');
+  assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup', 'already stored');
+  map.set('k.backup', '{v1}');
+  assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup.v2', 'the older backup is left alone');
+  assert.equal(flow.backupSlot(null, 'k.backup', '{v2}', 2), 'k.backup');
+  const broken = {
+    getItem: () => {
+      throw new Error('denied');
+    },
+  };
+  assert.equal(flow.backupSlot(broken, 'k.backup', '{v2}', 2), 'k.backup');
 });

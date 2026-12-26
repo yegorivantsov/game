@@ -141,7 +141,7 @@
   }
 
   // The chest price follows the highest unlocked world, so replaying an old world cannot buy cheap chests.
-  // A hand-edited highestLevel outside 1..75 counts as world 1.
+  // A hand-edited highestLevel outside 1..15 counts as world 1.
   function chestPrice(save) {
     const highest = save.progress ? save.progress.highestLevel : 1;
     return rules.chestPrice(rules.worldOf(highest) || 1);
@@ -180,17 +180,16 @@
     return Object.assign({ kind: 'weapon' }, weapon);
   }
 
-  // Winning level N unlocks level N+1, so progress.highestLevel is "highest unlocked level"
-  // (default 1) and never goes down or past the last level. A boss level (stage 5) pays a boss weapon
-  // instead of a chest; winning the last level sets progress.complete.
+  // Beating level N's boss unlocks level N+1, so progress.highestLevel is "highest unlocked level"
+  // (default 1) and never goes down or past the last level. A win pays the world's coins, a chest item
+  // (for the climb) and a boss weapon; beating the last boss sets progress.complete.
   function grantLevelReward(save, levelIndex, rng) {
     if (!isValidLevel(levelIndex)) return fail('missing');
     const world = rules.worldOf(levelIndex);
-    const stage = rules.stageOf(levelIndex);
-    const worldCleared = stage === rules.STAGES_PER_WORLD;
     const complete = levelIndex === LAST_LEVEL;
-    const coins = rules.levelCoins(stage, world);
-    const item = worldCleared ? grantBossWeapon(save, world, rng) : openChest(save, rng, 0);
+    const coins = rules.worldReward(world);
+    const chest = openChest(save, rng, 0);
+    const item = grantBossWeapon(save, world, rng);
     save.coins = coinsOf(save) + coins;
     if (!save.progress) save.progress = { highestLevel: 1, deaths: {} };
     const unlocked = Math.min(levelIndex + 1, LAST_LEVEL);
@@ -199,7 +198,15 @@
     if (!(save.progress.highestLevel >= unlocked)) save.progress.highestLevel = unlocked;
     if (save.progress.deaths) delete save.progress.deaths[levelIndex];
     if (complete) save.progress.complete = true;
-    return { ok: true, coins, item, worldCleared, complete, firstClear };
+    return { ok: true, coins, chest, item, complete, firstClear };
+  }
+
+  // The coins the hero picked up on a climb, paid when he reaches the door.
+  function grantPickedCoins(save, levelIndex, count) {
+    if (!isValidLevel(levelIndex)) return fail('missing');
+    const coins = rules.pickupCoins(count, rules.worldOf(levelIndex));
+    save.coins = coinsOf(save) + coins;
+    return { ok: true, coins };
   }
 
   function recordDeath(save, levelIndex) {
@@ -256,6 +263,7 @@
     buyChest,
     grantBossWeapon,
     grantLevelReward,
+    grantPickedCoins,
     freshUid,
     recordDeath,
     equipSkin,

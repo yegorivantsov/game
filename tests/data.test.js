@@ -128,27 +128,15 @@ test('roster slots hold enemies of the matching role; extra only in worlds 6-15'
   }
 });
 
-test('75 levels: index, world and stage are consistent; stages 1-4 have 3 waves, stage 5 is the boss', () => {
-  assert.equal(data.LEVELS.length, 75);
-  const nonBoss = new Set(data.ENEMIES.filter((e) => e.role !== 'boss').map((e) => e.id));
+test('15 levels, one per world: a map with its objective, ending in that world boss', () => {
+  const platform = require('../js/platform.js');
+  assert.equal(data.LEVELS.length, 15);
   data.LEVELS.forEach((lv, pos) => {
     assert.equal(lv.index, pos + 1);
-    assert.equal(lv.world, Math.ceil(lv.index / 5));
-    assert.equal(lv.stage, ((lv.index - 1) % 5) + 1);
-    if (lv.stage < 5) {
-      assert.equal(lv.waves.length, 3, `level ${lv.index} waves`);
-      assert.equal(lv.boss, undefined, `level ${lv.index} has no boss`);
-    } else {
-      assert.deepEqual(lv.waves, []);
-      assert.equal(lv.boss, data.WORLDS[lv.world - 1].boss);
-    }
-    for (const wave of lv.waves) {
-      assert.ok(wave.length > 0);
-      for (const grp of wave) {
-        assert.ok(nonBoss.has(grp.enemy), `level ${lv.index}: ${grp.enemy}`);
-        assert.ok(Number.isInteger(grp.count) && grp.count >= 1);
-      }
-    }
+    assert.equal(lv.world, lv.index);
+    assert.equal(lv.boss, data.WORLDS[pos].boss);
+    assert.equal(platform.parse(lv.map).objective, lv.objective, `level ${lv.index}`);
+    assert.equal(lv.waves, undefined, 'the wave data is gone');
   });
 });
 

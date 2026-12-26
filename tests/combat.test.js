@@ -34,10 +34,11 @@ function battle(heroId, opts = {}) {
   );
 }
 
-// Replace the wave with one hand-placed enemy. A dummy has no AI (never moves or attacks).
+// Replace the boss with one hand-placed enemy, scaled as the ordinary enemies of a level are (stage 1).
+// A dummy has no AI (never moves or attacks).
 function solo(b, type, x, dummy = true) {
   b.enemies = [];
-  const e = combat.spawnEnemy(b, type, x);
+  const e = combat.spawnEnemy(b, type, x, undefined, 1);
   e.dummy = dummy;
   return e;
 }
@@ -78,24 +79,21 @@ function baseHit(heroId, weaponType) {
 
 const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
-test('createBattle builds a running battle with the hero on the ground and wave 1', () => {
+test("createBattle builds a running arena battle: the hero on the ground, the level's boss at the far end", () => {
   const b = battle('lirel');
   assert.equal(b.status, 'running');
   assert.equal(b.time, 0);
-  assert.equal(b.wave, 1);
   assert.equal(b.coinsEarned, 0);
   assert.deepEqual(b.events, []);
   assert.equal(b.hero.y, 0);
   assert.equal(b.hero.hp, heroDef('lirel').hp);
   assert.equal(b.hero.maxHp, heroDef('lirel').hp);
   assert.equal(b.hero.facing, 1);
-  const wave1 = data.LEVELS[0].waves[0];
-  assert.equal(living(b).length, wave1.reduce((n, g) => n + g.count, 0)); // L1 wave 1 (goblins only)
-  for (const e of b.enemies) {
-    assert.equal(e.type, wave1[0].enemy);
-    assert.ok(e.x >= 0 && e.x <= TUNING.ARENA_W);
-    assert.ok(Math.abs(e.x - b.hero.x) >= 300, 'enemies do not spawn on top of the hero');
-  }
+  assert.equal(living(b).length, 1);
+  const [boss] = b.enemies;
+  assert.equal(boss.bossId, data.LEVELS[0].boss);
+  assert.ok(boss.x >= 0 && boss.x <= TUNING.ARENA_W);
+  assert.ok(Math.abs(boss.x - b.hero.x) >= TUNING.SPAWN_MIN_GAP, 'it does not spawn on top of the hero');
 });
 
 test('createBattle throws for an unknown heroId', () => {
@@ -383,7 +381,7 @@ test("enemy emits 'telegraph' and deals no damage for the first 0.4 s of its att
 });
 
 test('mushroom keeps its distance and fires projectiles; jumping dodges them', () => {
-  const b = battle('bronn', { levelIndex: 3 });
+  const b = battle('bronn', { levelIndex: 1 });
   b.hero.hp = b.hero.maxHp = 1e6;
   const m = solo(b, 'mushroom', b.hero.x + 100, false);
   const ev = run(b, 8);
@@ -391,7 +389,7 @@ test('mushroom keeps its distance and fires projectiles; jumping dodges them', (
   assert.ok(gap >= TUNING.RANGED_KEEP - TUNING.RANGED_BAND - 20 && gap <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `mushroom backs off to ${gap} px`);
   assert.ok(count(ev, 'telegraph') >= 3);
   assert.ok(count(ev, 'hurt') >= 1, 'its spores hit a hero standing still');
-  const far = battle('bronn', { levelIndex: 3 });
+  const far = battle('bronn', { levelIndex: 1 });
   far.hero.hp = far.hero.maxHp = 1e6;
   const m2 = solo(far, 'mushroom', 1500, false);
   run(far, 30); // mushrooms are slow (55 px/s)
@@ -399,7 +397,7 @@ test('mushroom keeps its distance and fires projectiles; jumping dodges them', (
   assert.ok(gap2 >= TUNING.RANGED_KEEP - TUNING.RANGED_BAND - 20 && gap2 <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `mushroom approaches to ${gap2} px`);
 
   // a spore flies at knee height: a hero at the top of a jump is not hit by it
-  const j = battle('lirel', { levelIndex: 3 });
+  const j = battle('lirel', { levelIndex: 1 });
   const m3 = solo(j, 'mushroom', j.hero.x + 350, false);
   m3.cd = 0;
   let hurt = 0;
@@ -412,7 +410,7 @@ test('mushroom keeps its distance and fires projectiles; jumping dodges them', (
 });
 
 test('imp fires embers that jumping avoids', () => {
-  const b = battle('bronn', { levelIndex: 11 });
+  const b = battle('bronn', { levelIndex: 3 });
   b.hero.hp = b.hero.maxHp = 1e6;
   const imp = solo(b, 'imp', b.hero.x + 100, false);
   imp.blinkUntil = 1e9; // no blinking in this part: it backs off on foot like the mushroom
@@ -423,15 +421,15 @@ test('imp fires embers that jumping avoids', () => {
   assert.ok(count(ev, 'hurt') >= 1, 'its embers hit a hero standing still');
   assert.ok(b.projectiles.every((p) => p.kind === 'ember'), 'the imp throws embers, not spores');
 
-  const far = battle('bronn', { levelIndex: 11 });
+  const far = battle('bronn', { levelIndex: 3 });
   far.hero.hp = far.hero.maxHp = 1e6;
   const imp2 = solo(far, 'imp', 1500, false);
-  run(far, 30); // imps walk at 60 px/s
+  run(far, 35); // imps walk at 60 px/s
   const gap2 = Math.abs(imp2.x - far.hero.x);
   assert.ok(gap2 >= TUNING.RANGED_KEEP - TUNING.RANGED_BAND - 20 && gap2 <= TUNING.RANGED_KEEP + TUNING.RANGED_BAND + 10, `imp approaches to ${gap2} px`);
 
   // an ember flies at knee height: a hero at the top of a jump is not hit by it
-  const j = battle('lirel', { levelIndex: 11 });
+  const j = battle('lirel', { levelIndex: 3 });
   const imp3 = solo(j, 'imp', j.hero.x + 350, false);
   imp3.cd = 0;
   let hurt = 0;
@@ -453,7 +451,7 @@ test('imp blinks away when the hero comes within BLINK_TRIGGER, at most once per
   const W = TUNING.ARENA_W;
 
   // the hero keeps chasing the imp: it blinks (never twice within the cooldown) and stays in the arena
-  const b = battle('bronn', { levelIndex: 11 });
+  const b = battle('bronn', { levelIndex: 3 });
   b.hero.hp = b.hero.maxHp = 1e9;
   const imp = solo(b, 'imp', b.hero.x + 120, false);
   const blinks = [];
@@ -473,7 +471,7 @@ test('imp blinks away when the hero comes within BLINK_TRIGGER, at most once per
 
   // cornered at either wall, the hero walks up to it: it blinks to the side with room, never out of the arena
   for (const side of [1, -1]) {
-    const c = battle('bronn', { levelIndex: 11 });
+    const c = battle('bronn', { levelIndex: 3 });
     c.hero.hp = c.hero.maxHp = 1e9;
     const corner = side > 0 ? W - hw : hw;
     c.hero.x = corner - side * 600;
@@ -487,7 +485,7 @@ test('imp blinks away when the hero comes within BLINK_TRIGGER, at most once per
 });
 
 test('the blink needs the imp to be idle: not while it winds up, and not for a hero farther than the trigger', () => {
-  const b = battle('bronn', { levelIndex: 11 });
+  const b = battle('bronn', { levelIndex: 3 });
   b.hero.hp = b.hero.maxHp = 1e9;
   const imp = solo(b, 'imp', b.hero.x + 300, false);
   imp.cd = 99;
@@ -500,11 +498,11 @@ test('the blink needs the imp to be idle: not while it winds up, and not for a h
 });
 
 test('bat: flies at the hero on the ground box, the hero hits it with a sword and a jump over it dodges', () => {
-  const b = battle('bronn', { levelIndex: 6 });
+  const b = battle('bronn', { levelIndex: 2 });
   const bat = solo(b, 'bat', b.hero.x + 60);
   assert.ok(swingAt(b, bat) > 0, 'a sword swing hits the bat');
   // standing at the bat while it winds up, a hero that is up in the air is not hurt by its bite
-  const j = battle('bronn', { levelIndex: 6 });
+  const j = battle('bronn', { levelIndex: 2 });
   j.hero.hp = j.hero.maxHp = 1e6;
   const bat2 = solo(j, 'bat', j.hero.x + 60, false);
   bat2.cd = 0;
@@ -698,87 +696,37 @@ test('bronn shield charge travels 260 px and knocks enemies back', () => {
   assert.ok(g.x > x0 + 120 + 40, 'goblin was knocked back');
 });
 
-const WAVES_TEST =
-  'three waves: next wave spawns only when the current one is dead; status won and coinsEarned === levelCoins after the last';
-test(WAVES_TEST, () => {
-  const b = battle('lirel', { levelIndex: 1 });
-  b.hero.hp = b.hero.maxHp = 1e9;
-  const sizes = data.LEVELS[0].waves.map((w) => w.reduce((s, g) => s + g.count, 0));
-  for (let w = 1; w <= 3; w++) {
-    assert.equal(b.wave, w);
-    assert.equal(living(b).length, sizes[w - 1]);
-    // kill all but one: the wave does not advance
-    const alive = living(b);
-    for (const e of alive.slice(1)) e.hp = 0;
-    const ev = run(b, 3);
-    assert.ok(count(ev, 'enemyDead') >= sizes[w - 1] - 1);
-    assert.equal(b.wave, w);
-    assert.equal(b.status, 'running');
-    assert.equal(b.coinsEarned, 0);
-    alive[0].hp = 0;
-    if (w < 3) {
-      run(b, 3);
-      assert.equal(b.status, 'running');
-    }
-  }
-  const ev = run(b, 3);
-  assert.equal(b.status, 'won');
-  assert.equal(count(ev, 'win'), 1);
-  assert.equal(b.coinsEarned, rules.levelCoins(1, 1));
-
-  const boss = battle('lirel', { levelIndex: 5 });
+test("the battle is won when the boss falls, and pays the level's reward", () => {
+  const boss = battle('lirel', { levelIndex: 1 });
   assert.equal(boss.world, 1);
-  assert.equal(boss.stage, 5);
+  assert.equal(boss.stage, rules.BOSS_STAGE);
   assert.equal(boss.enemies.length, 1);
   assert.equal(boss.enemies[0].type, 'troll');
   assert.equal(boss.enemies[0].phase, 1);
   assert.equal(boss.enemies[0].bossId, 'troll');
-  assert.equal(boss.enemies[0].maxHp, rules.enemyStats(data.ENEMIES[3], 5, 1).hp * data.BOSSES[0].hpMult);
+  assert.equal(boss.enemies[0].maxHp, rules.enemyStats(data.ENEMIES[3], rules.BOSS_STAGE, 1).hp * data.BOSSES[0].hpMult);
   boss.enemies[0].hp = 0;
-  run(boss, 1);
+  const ev = run(boss, 1);
   assert.equal(boss.status, 'won');
-  assert.equal(boss.coinsEarned, rules.levelCoins(5, 1));
+  assert.equal(count(ev, 'win'), 1);
+  assert.equal(boss.coinsEarned, rules.worldReward(1));
 });
 
-test('a world 2 battle scales enemies by world and stage', () => {
-  const b = battle('lirel', { levelIndex: 6 });
+test('level 2 spawns its boss row archetype with phase 1 and the row id as bossId', () => {
+  const b = battle('lirel', { levelIndex: 2 });
   assert.equal(b.world, 2);
-  assert.equal(b.stage, 1);
-  assert.equal(b.levelIndex, 6);
-  assert.ok(b.enemies.length > 0);
-  for (const e of b.enemies) {
-    const def = data.ENEMIES.find((d) => d.id === e.type);
-    const s = rules.enemyStats(def, 1, 2);
-    assert.equal(e.maxHp, s.hp);
-    assert.equal(e.damage, s.damage);
-    assert.ok(e.maxHp > def.hp * 2);
-  }
-  b.hero.hp = b.hero.maxHp = 1e9;
-  for (const e of b.enemies) e.hp = 0;
-  run(b, 3);
-  for (const e of b.enemies.filter((x) => x.hp > 0)) e.hp = 0;
-  run(b, 3);
-  for (const e of b.enemies.filter((x) => x.hp > 0)) e.hp = 0;
-  run(b, 3);
-  assert.equal(b.status, 'won');
-  assert.equal(b.coinsEarned, rules.levelCoins(1, 2));
-});
-
-test('level 10 spawns its boss row archetype with phase 1 and the row id as bossId', () => {
-  const b = battle('lirel', { levelIndex: 10 });
-  assert.equal(b.world, 2);
-  assert.equal(b.stage, 5);
+  assert.equal(b.stage, rules.BOSS_STAGE);
   assert.equal(b.enemies.length, 1);
   const e = b.enemies[0];
   const row = data.BOSSES.find((x) => x.id === 'marshSnapper');
   assert.equal(e.type, row.archetype);
   assert.equal(e.phase, 1);
   assert.equal(e.bossId, 'marshSnapper');
-  assert.equal(e.maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === row.archetype), 5, 2).hp * row.hpMult);
+  assert.equal(e.maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === row.archetype), rules.BOSS_STAGE, 2).hp * row.hpMult);
   e.hp = 0;
   run(b, 1);
   assert.equal(b.status, 'won');
-  assert.equal(b.coinsEarned, rules.levelCoins(5, 2));
+  assert.equal(b.coinsEarned, rules.worldReward(2));
 });
 
 test('spawnEnemy makes a boss only for role boss; normal enemies have no phase', () => {
@@ -794,12 +742,12 @@ test('spawnEnemy makes a boss only for role boss; normal enemies have no phase',
 });
 
 test('createBattle rejects an unknown level index', () => {
-  assert.throws(() => battle('lirel', { levelIndex: 76 }), /levelIndex/);
+  assert.throws(() => battle('lirel', { levelIndex: 16 }), /levelIndex/);
   assert.throws(() => battle('lirel', { levelIndex: 2.5 }), /levelIndex/);
 });
 
 test("boss emits 'phase' exactly once at <=66% and once at <=33% hp", () => {
-  const b = battle('lirel', { levelIndex: 5 });
+  const b = battle('lirel', { levelIndex: 1 });
   const boss = b.enemies[0];
   boss.dummy = true;
   boss.hp = boss.maxHp * 0.67;
@@ -817,7 +765,7 @@ test("boss emits 'phase' exactly once at <=66% and once at <=33% hp", () => {
   boss.hp = boss.maxHp * 0.1;
   assert.equal(count(run(b, 2), 'phase'), 0);
 
-  const c = battle('lirel', { levelIndex: 5 });
+  const c = battle('lirel', { levelIndex: 1 });
   c.enemies[0].dummy = true;
   c.enemies[0].hp = c.enemies[0].maxHp * 0.2; // one huge hit crosses both thresholds
   assert.equal(count(run(c, 1), 'phase'), 2);
@@ -836,11 +784,11 @@ function swingAt(b, e) {
 }
 
 test('boss takes reduced damage (per phase) vs a goblin-equivalent hit', () => {
-  const g = battle('bronn', { levelIndex: 5 });
+  const g = battle('bronn', { levelIndex: 1 });
   const goblinHit = swingAt(g, solo(g, 'goblin', g.hero.x + 70));
   assert.ok(close(goblinHit, g.stats.baseDamage));
   for (let phase = 1; phase <= 3; phase++) {
-    const b = battle('bronn', { levelIndex: 5 });
+    const b = battle('bronn', { levelIndex: 1 });
     const boss = b.enemies[0];
     boss.dummy = true;
     boss.phase = phase;
@@ -853,14 +801,14 @@ test('boss takes reduced damage (per phase) vs a goblin-equivalent hit', () => {
 
 test('boss damage multiplier does not affect normal enemies', () => {
   for (const type of ['goblin', 'wolf', 'mushroom']) {
-    const b = battle('bronn', { levelIndex: 5 });
+    const b = battle('bronn', { levelIndex: 1 });
     assert.ok(close(swingAt(b, solo(b, type, b.hero.x + 70)), b.stats.baseDamage), type);
   }
 });
 
 test('boss roars at each phase change: no damage taken and no attacks for BOSS_ROAR_TIME', () => {
   assert.ok(TUNING.BOSS_ROAR_TIME >= 1 && TUNING.BOSS_ROAR_TIME <= 2);
-  const b = battle('bronn', { levelIndex: 5 });
+  const b = battle('bronn', { levelIndex: 1 });
   b.hero.hp = b.hero.maxHp = 1e9;
   const boss = b.enemies[0];
   boss.x = b.hero.x + 100;
@@ -890,7 +838,7 @@ test('boss roars at each phase change: no damage taken and no attacks for BOSS_R
 });
 
 test('troll slams in phase 2 (jumping avoids it) and charges in phase 3', () => {
-  const b = battle('bronn', { levelIndex: 5, seed: 3 });
+  const b = battle('bronn', { levelIndex: 1, seed: 3 });
   b.hero.hp = b.hero.maxHp = 1e9;
   const boss = b.enemies[0];
   boss.x = b.hero.x + 150;
@@ -906,7 +854,7 @@ test('troll slams in phase 2 (jumping avoids it) and charges in phase 3', () => 
 
   // A slam about to land: a grounded hero is hit, a hero high in a jump is not.
   function slam(jumping) {
-    const s = battle('bronn', { levelIndex: 5 });
+    const s = battle('bronn', { levelIndex: 1 });
     const t = s.enemies[0];
     t.hp = t.maxHp * 0.5;
     t.x = s.hero.x + 150;
@@ -922,7 +870,7 @@ test('troll slams in phase 2 (jumping avoids it) and charges in phase 3', () => 
   assert.equal(slam(false), 1);
   assert.equal(slam(true), 0);
 
-  const c = battle('bronn', { levelIndex: 5 });
+  const c = battle('bronn', { levelIndex: 1 });
   const t = c.enemies[0];
   t.hp = t.maxHp * 0.3;
   t.cd = 0;
@@ -952,10 +900,9 @@ test("hero hp <= 0 -> 'lost'; hero and last enemy dying in the same step -> 'los
   assert.equal(b.time, t, 'a finished battle no longer advances');
   assert.deepEqual(b.events, []);
 
-  // Last enemy of the last wave is about to land a lethal blow while the hero lands a lethal hit.
+  // The last enemy is about to land a lethal blow while the hero lands a lethal hit.
   function finale(heroHp) {
     const c = battle('bronn');
-    c.wave = c.waveCount;
     const e = solo(c, 'goblin', c.hero.x + 45, false);
     e.hp = 1;
     e.state = 'windup';
@@ -1032,7 +979,7 @@ test('same seed + same input sequence -> deep-equal state (determinism)', () => 
     });
   }
   function play(seed) {
-    const b = battle('merlon', { levelIndex: 3, seed });
+    const b = battle('merlon', { levelIndex: 1, seed });
     for (let i = 0; i < 900; i++) combat.stepBattle(b, script(i), FRAME);
     return b;
   }
@@ -1085,7 +1032,7 @@ test('combat.TUNING carries the boss constants (merged from bosses.TUNING)', () 
 });
 
 test('startAttack stores the windup length in e.windupTotal', () => {
-  const [b, boss] = bossFight(5);
+  const [b, boss] = bossFight(1);
   boss.x = b.hero.x + 150;
   boss.cd = 0;
   boss.phase = 2;
@@ -1100,7 +1047,7 @@ test('startAttack stores the windup length in e.windupTotal', () => {
 
 test('golem slams from phase 1 and sends shockwaves both ways from phase 2; a jump clears a shockwave, standing still does not', () => {
   // phase 1: slams (and melee) when close, never a shockwave, even from far away
-  const [a, golem] = bossFight(15);
+  const [a, golem] = bossFight(3);
   assert.equal(golem.type, 'golem');
   assert.equal(golem.bossId, 'magmaGolem');
   golem.x = a.hero.x + 150;
@@ -1112,7 +1059,7 @@ test('golem slams from phase 1 and sends shockwaves both ways from phase 2; a ju
   }
   assert.ok(seen.has('slam'), `phase 1 attacks: ${[...seen]}`);
   assert.ok(!seen.has('shockwave'), 'no shockwave in phase 1');
-  const far = bossFight(15);
+  const far = bossFight(3);
   far[1].x = far[0].hero.x + 700;
   far[1].cd = 0;
   const farAttacks = new Set();
@@ -1124,7 +1071,7 @@ test('golem slams from phase 1 and sends shockwaves both ways from phase 2; a ju
 
   // phase 2, hero far away: the telegraph, then two ground projectiles, one each way
   function fire() {
-    const [b, g] = bossFight(15);
+    const [b, g] = bossFight(3);
     g.hp = g.maxHp * 0.5;
     g.x = b.hero.x + 600;
     run(b, FRAME);
@@ -1180,9 +1127,9 @@ function withRow(row, fn) {
   }
 }
 
-// A battle of level 5 with the boss replaced by one of row `id`, same seed every time.
+// A battle of level 1 with the boss replaced by one of row `id`, same seed every time.
 function twistFight(id) {
-  const b = battle('bronn', { levelIndex: 5, seed: 11 });
+  const b = battle('bronn', { levelIndex: 1, seed: 11 });
   b.hero.hp = b.hero.maxHp = 1e9;
   b.enemies = [];
   const e = combat.spawnEnemy(b, 'troll', 1500, id);
@@ -1221,11 +1168,11 @@ test('twists scale speed, cooldown and hp', () => {
   assert.ok(close(withRow({ hpMult: 1.1 }, maxHp), withRow({ hpMult: 1 }, maxHp) * 1.1, 1e-9));
   // a boss without a row (no bossId in BOSSES) is untwisted
   const [b] = twistFight('nonexistent');
-  assert.equal(b.enemies[0].maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === 'troll'), 5, 1).hp);
+  assert.equal(b.enemies[0].maxHp, rules.enemyStats(data.ENEMIES.find((d) => d.id === 'troll'), rules.BOSS_STAGE, 1).hp);
 });
 
 test('summons arrive at each phase change, die with the boss, and the level is then won', () => {
-  const [b, boss] = bossFight(40);
+  const [b, boss] = bossFight(8);
   assert.equal(boss.bossId, 'graveTroll');
   const hero = b.hero;
   const skeleton = data.ENEMIES.find((d) => d.id === 'skeleton');
@@ -1266,11 +1213,11 @@ test('summons arrive at each phase change, die with the boss, and the level is t
   assert.equal(minions().filter((m) => m.state !== 'dead').length, 0, 'minions die with the boss');
   assert.equal(count(ev, 'enemyDead'), 2 * perPhase, 'the boss and all living minions (one was killed by hand)');
   assert.equal(b.status, 'won');
-  assert.equal(b.coinsEarned, rules.levelCoins(5, 8));
+  assert.equal(b.coinsEarned, rules.worldReward(8));
 });
 
 test('a boss without a summon never spawns minions', () => {
-  const [b, boss] = bossFight(5);
+  const [b, boss] = bossFight(1);
   boss.dummy = true;
   boss.hp = boss.maxHp * 0.2;
   run(b, 0.3);
@@ -1278,12 +1225,12 @@ test('a boss without a summon never spawns minions', () => {
   assert.equal(b.enemies.length, 1);
 });
 
-test('a boss level with summons is deterministic (level 40)', () => {
+test('a boss level with summons is deterministic (level 8)', () => {
   function script(i) {
     return inp({ left: i % 200 >= 120, right: i % 200 < 120, jump: i % 40 === 0, attack: i % 7 === 0, dash: i % 60 === 0, special: i % 100 === 5 });
   }
   function play(seed) {
-    const b = battle('bronn', { levelIndex: 40, seed });
+    const b = battle('bronn', { levelIndex: 8, seed });
     b.hero.hp = b.hero.maxHp = 1e9;
     b.enemies[0].hp = b.enemies[0].maxHp * 0.7;
     for (let i = 0; i < 1200; i++) {
@@ -1345,7 +1292,7 @@ function untilWindup(b, e, attack, seconds = 40) {
 }
 
 test('sorcerer keeps its distance and fires a 3-bolt volley that jumping avoids', () => {
-  const [a, s] = bossFight(20);
+  const [a, s] = bossFight(4);
   assert.equal(s.type, 'sorcerer');
   assert.equal(s.bossId, 'frostWitch');
   assert.deepEqual(data.ENEMIES.find((d) => d.id === 'sorcerer').attacks, ['volley', 'meteor']);
@@ -1354,7 +1301,7 @@ test('sorcerer keeps its distance and fires a 3-bolt volley that jumping avoids'
   s.cd = 99;
   run(a, 6);
   assert.ok(Math.abs(Math.abs(s.x - a.hero.x) - TUNING.RANGED_KEEP) <= TUNING.RANGED_BAND + 10, `gap ${s.x - a.hero.x}`);
-  const far = bossFight(20);
+  const far = bossFight(4);
   far[1].x = 1500;
   far[1].cd = 99;
   run(far[0], 40); // the sorcerer walks at 40 px/s
@@ -1362,7 +1309,7 @@ test('sorcerer keeps its distance and fires a 3-bolt volley that jumping avoids'
 
   // one windup, then three bolts VOLLEY_GAP apart, flying toward the hero
   function volley() {
-    const [b, sorc] = placed(20, TUNING.RANGED_KEEP);
+    const [b, sorc] = placed(4, TUNING.RANGED_KEEP);
     const tele = untilWindup(b, sorc, 'volley');
     assert.equal(count(tele, 'telegraph'), 1);
     assert.ok(sorc.windupTotal >= 0.4);
@@ -1387,7 +1334,7 @@ test('sorcerer keeps its distance and fires a 3-bolt volley that jumping avoids'
   assert.ok(v.hurts[0] - v.t0 >= 0.4, 'nothing hurts during the windup');
 
   // one well-timed jump clears all three bolts
-  const [b, sorc] = placed(20, TUNING.RANGED_KEEP);
+  const [b, sorc] = placed(4, TUNING.RANGED_KEEP);
   untilWindup(b, sorc, 'volley');
   let hurts = 0;
   let jumped = false;
@@ -1406,7 +1353,7 @@ test('sorcerer keeps its distance and fires a 3-bolt volley that jumping avoids'
 
 test('meteor lands where the hero stood: staying hurts, walking 200 px away does not', () => {
   const setup = () => {
-    const [b, s] = placed(20, 450, 2, 'lirel');
+    const [b, s] = placed(4, 450, 2, 'lirel');
     const tele = untilWindup(b, s, 'meteor');
     assert.ok(count(tele, 'telegraph') >= 1);
     assert.ok(close(s.targetX, b.hero.x, 5), 'the target is the hero spot at the start of the windup');
@@ -1418,7 +1365,7 @@ test('meteor lands where the hero stood: staying hurts, walking 200 px away does
   };
   const keep = (s) => (s.cd = 99);
   // phase 1 never throws meteors
-  const [p1, s1] = placed(20, TUNING.RANGED_KEEP, 1);
+  const [p1, s1] = placed(4, TUNING.RANGED_KEEP, 1);
   const seen = new Set();
   for (let i = 0; i < 900; i++) {
     if (s1.state === 'idle') s1.cd = 0;
@@ -1466,11 +1413,11 @@ test('meteor lands where the hero stood: staying hurts, walking 200 px away does
 });
 
 test('sorcerer blinks away from phase 2 when the hero is close, never in phase 1', () => {
-  const [p1, s1] = placed(20, 100, 1);
+  const [p1, s1] = placed(4, 100, 1);
   s1.cd = 99;
   assert.equal(count(run(p1, 1.5), 'blink'), 0, 'phase 1 backs off on foot');
 
-  const [b, s] = placed(20, 100, 2);
+  const [b, s] = placed(4, 100, 2);
   s.cd = 99;
   const ev = run(b, 0.3);
   assert.equal(count(ev, 'blink'), 1);
@@ -1481,7 +1428,7 @@ test('sorcerer blinks away from phase 2 when the hero is close, never in phase 1
   const again = run(b, TUNING.BLINK_COOLDOWN - 0.6);
   assert.equal(count(again, 'blink'), 0);
   // it finishes a telegraphed attack first
-  const [c, cs] = placed(20, 100, 2);
+  const [c, cs] = placed(4, 100, 2);
   cs.cd = 0;
   const first = run(c, 0.2);
   assert.equal(count(first, 'blink') + count(first, 'telegraph') >= 1, true);
@@ -1489,7 +1436,7 @@ test('sorcerer blinks away from phase 2 when the hero is close, never in phase 1
 
 test('beast pounces onto the hero\'s spot; dashing out avoids it', () => {
   const setup = () => {
-    const [b, e] = placed(10, 400);
+    const [b, e] = placed(2, 400);
     assert.equal(e.type, 'beast');
     assert.equal(e.bossId, 'marshSnapper');
     const tele = until(b, () => e.state === 'windup', 3);
@@ -1543,7 +1490,7 @@ test('beast pounces onto the hero\'s spot; dashing out avoids it', () => {
 
 test('beast charges from phase 2 and twice in phase 3, each charge preceded by a telegraph >= 0.4 s earlier', () => {
   const chargeSeqs = (phase, seed) => {
-    const [b, e] = placed(10, 900, phase);
+    const [b, e] = placed(2, 900, phase);
     b.hero.x = 200;
     e.x = 1300;
     // log every telegraph and the moment a charge starts running; no blow may land inside a fresh windup
@@ -1579,7 +1526,7 @@ test('beast charges from phase 2 and twice in phase 3, each charge preceded by a
   }
   assert.ok(teles[1].t > charges[0].t, 'the second telegraph comes after the first charge started');
   // phase 1 never charges
-  const [b, e] = placed(10, 900, 1);
+  const [b, e] = placed(2, 900, 1);
   const seen = new Set();
   for (let i = 0; i < 300; i++) {
     if (e.state === 'idle') e.cd = 0;
@@ -1590,7 +1537,7 @@ test('beast charges from phase 2 and twice in phase 3, each charge preceded by a
 });
 
 test('a beast that changes phase in mid-leap lands where it is and roars on the ground', () => {
-  const [b, e] = placed(10, 400);
+  const [b, e] = placed(2, 400);
   until(b, () => e.state === 'windup', 3);
   until(b, () => e.state === 'attack' && e.y > 20, 3);
   e.hp = e.maxHp * 0.5; // phase 2 while airborne

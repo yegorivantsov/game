@@ -13,6 +13,7 @@
   const art = typeof require !== 'undefined' ? require('./art.js') : SH.art;
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
   const specials = typeof require !== 'undefined' ? require('./specials.js') : SH.specials;
+  const levelView = typeof require !== 'undefined' ? require('./level_view.js') : SH.levelView;
   const { HEROES, WEAPONS } = data;
   const { C, W, H, text, panel, bar, button, drawItem } = ui;
   const T = combat.TUNING;
@@ -20,7 +21,7 @@
   const SPECIAL_NAMES = specials.NAMES;
   const KIND_NAMES = { weapon: 'New weapon', stone: 'New stone', skin: 'New skin' };
   const heroLevel = (s, id) => (s.heroes[id] && s.heroes[id].level) || 0;
-  const BOSS_TIP = 'Tip: replay earlier levels for coins and chests, then upgrade your hero and weapon in the hub.';
+  const BOSS_TIP = 'Tip: replay levels for coins and chests, then upgrade your hero and weapon in the hub.';
   const CHEST_SCALE = 1.35;
   const heroNow = (s) => heroLevel(s, s.selectedHero);
   const CHEST_Y = 510; // where the opening chest sits on the result / reveal screens
@@ -54,7 +55,7 @@
     });
     const decor = (ctx) => {
       text(ctx, 'SHARD HEROES', W / 2, 96, { size: 82, align: 'center', color: C.gold });
-      text(ctx, 'Boss Rush  -  15 worlds, 6 heroes', W / 2, 160, { size: 26, align: 'center' });
+      text(ctx, '15 levels to climb, 15 bosses to beat, 6 heroes', W / 2, 160, { size: 26, align: 'center' });
       text(ctx, 'Choose your hero', W / 2, 214, { size: 28, align: 'center', color: C.text });
       if (app.notice) text(ctx, app.notice.text, W / 2, 628, { size: 22, align: 'center', color: app.notice.good ? C.good : C.bad, maxW: W - 60 });
       text(ctx, 'Left / Right + Enter, or click a hero.   M: sound', W / 2, 686, { size: 20, align: 'center', color: C.dim });
@@ -75,29 +76,64 @@
     const s = app.save;
     const h = b.hero;
     const hero = HEROES.find((x) => x.id === b.heroId) || HEROES[0];
+    const behind = b.map ? levelView.behindHud(b, app.camera) : {};
+    if (behind.panel) ctx.globalAlpha = 0.35;
     panel(ctx, { x: 16, y: 14, w: 408, h: 98 }, { fill: 'rgba(22, 16, 36, 0.72)' });
     text(ctx, `${hero.name}  Level ${heroLevel(s, hero.id)}`, 32, 36, { size: 20 });
     bar(ctx, { x: 32, y: 50, w: 376, h: 22 }, h.hp / h.maxHp, h.hp / h.maxHp < 0.3 ? '#e04848' : '#5fcf7a');
     text(ctx, `${Math.max(0, Math.ceil(h.hp))} / ${Math.ceil(h.maxHp)}`, 220, 61, { size: 15, align: 'center', outline: true });
     cooldownPill(ctx, 32, 92, 'K  Dash', h.dashCd, T.DASH_COOLDOWN);
     cooldownPill(ctx, 226, 92, 'L  Special', h.specialCd, T.SPECIAL_COOLDOWN);
+    ctx.globalAlpha = 1;
 
-    const level = flow.levelDef(b.levelIndex);
     const boss = b.enemies.find((e) => e.phase !== undefined && e.state !== 'dead');
-    const title = level && level.boss ? `BOSS: ${flow.bossName(b.levelIndex)}` : `Level ${b.world}-${b.stage}`;
-    const sub = boss ? `Phase ${boss.phase} / ${T.BOSS_PHASES.length + 1}` : level && level.boss ? '' : `Wave ${Math.min(b.wave, b.waveCount)} / ${b.waveCount}`;
-    text(ctx, title, W / 2, 34, { size: 26, align: 'center', color: level && level.boss ? C.bad : C.text });
-    if (sub) text(ctx, sub, W / 2, 64, { size: 20, align: 'center', color: C.gold });
+    if (b.map) {
+      if (behind.title) ctx.globalAlpha = 0.35;
+      text(ctx, `Level ${b.levelIndex}: ${flow.worldName(b.world)}`, W / 2, 34, { size: 26, align: 'center', maxW: 560 });
+      text(ctx, levelView.objectiveText(b), W / 2, 70, { size: 24, align: 'center', color: C.gold, maxW: 600 });
+      ctx.globalAlpha = 1;
+      text(ctx, `Coins found: ${b.coinsPicked}`, W - 20, 60, { size: 20, align: 'right', color: C.gold });
+      if (b.status === 'running') drawArrow(ctx, levelView.arrow(levelView.objectiveTarget(b), app.camera), t);
+    } else {
+      text(ctx, `BOSS: ${flow.bossName(b.levelIndex)}`, W / 2, 34, { size: 26, align: 'center', color: C.bad });
+      if (boss) text(ctx, `Phase ${boss.phase} / ${T.BOSS_PHASES.length + 1}`, W / 2, 64, { size: 20, align: 'center', color: C.gold });
+    }
     text(ctx, `Esc: pause   M: sound ${app.muted ? 'off' : 'on'}`, W - 20, 30, { size: 16, align: 'right', color: C.dim });
     if (b.time < 12) {
       ctx.globalAlpha = Math.min(1, (12 - b.time) / 2);
-      text(ctx, 'A / D or arrows: move    Space: jump    J: attack    K: dash    L: special', W / 2, 696, { size: 20, align: 'center' });
+      const drop = b.map ? 'Down + Space: drop down    ' : '';
+      text(ctx, `A / D or arrows: move    Space: jump    ${drop}J: attack    K: dash    L: special`, W / 2, 696, { size: 20, align: 'center', maxW: W - 40 });
       ctx.globalAlpha = 1;
     }
-    if (b.status !== 'running') {
+    if (b.status === 'through') {
+      text(ctx, 'THROUGH THE DOOR!', W / 2, 300, { size: 76, align: 'center', color: C.gold });
+    } else if (b.status !== 'running') {
       const won = b.status === 'won';
       text(ctx, won ? 'VICTORY!' : 'DEFEATED', W / 2, 300, { size: 96, align: 'center', color: won ? C.gold : C.bad });
     }
+  }
+
+  // The yellow arrow to the next thing to do: it bobs over it, or points at it from the edge of the screen.
+  function drawArrow(ctx, a, t) {
+    const bob = Math.sin(t * 6) * 7;
+    ctx.save();
+    ctx.translate(a.x + Math.cos(a.angle) * bob, a.y + Math.sin(a.angle) * bob);
+    ctx.rotate(a.angle);
+    ctx.beginPath();
+    ctx.moveTo(26, 0);
+    ctx.lineTo(-2, -22);
+    ctx.lineTo(-2, -9);
+    ctx.lineTo(-24, -9);
+    ctx.lineTo(-24, 9);
+    ctx.lineTo(-2, 9);
+    ctx.lineTo(-2, 22);
+    ctx.closePath();
+    ctx.fillStyle = C.gold;
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = C.ink;
+    ctx.stroke();
+    ctx.restore();
   }
 
   function buildBattle(app) {
@@ -201,7 +237,7 @@
       } else if (r.kind === 'end') {
         items.push(button('hub', 500, 596, 280, 66, 'Back to the map'));
       } else if (flow.nextPlayable(app.save, r.levelIndex) !== null) {
-        items.push(button('next', 340, 596, 280, 66, r.kind === 'world' ? 'Next world' : 'Next level'), button('hub', 660, 596, 280, 66, 'To hub'));
+        items.push(button('next', 340, 596, 280, 66, 'Next level'), button('hub', 660, 596, 280, 66, 'To hub'));
         def = 'next';
       } else {
         items.push(button('hub', 500, 596, 280, 66, 'To hub'));
@@ -216,54 +252,68 @@
       const lv = flow.levelDef(r.levelIndex);
       if (r.won) {
         if (r.kind === 'end') drawTheEnd(ctx, t);
-        else text(ctx, lv && lv.boss ? `${flow.bossName(r.levelIndex)} defeated!` : 'Victory!', W / 2, 62, { size: 56, align: 'center', color: C.gold });
-        text(ctx, `Level ${lv.world}-${lv.stage} cleared   +${r.coins} coins`, W / 2, 118, { size: 28, align: 'center', color: C.good });
-        if (r.item) drawReveal(ctx, r.item, elapsed, W / 2, r.kind === 'level' ? CHEST_Y : CHEST_Y - CELEBRATE_LIFT, t);
+        else text(ctx, `${flow.bossName(r.levelIndex)} defeated!`, W / 2, 62, { size: 56, align: 'center', color: C.gold, maxW: W - 60 });
+        text(ctx, `Level ${lv.index} cleared   +${r.coins} coins`, W / 2, 118, { size: 28, align: 'center', color: C.good });
+        const chestY = r.kind === 'level' ? CHEST_Y : CHEST_Y - CELEBRATE_LIFT;
+        if (r.item) drawReveal(ctx, r.item, elapsed, W / 2, chestY, t);
+        if (r.chest && revealDone(elapsed)) {
+          text(ctx, `And from the climb's chest: ${flow.describeItem(r.chest).title}`, W / 2, chestY - 140, { size: 22, align: 'center', maxW: 900 });
+        }
         if (revealDone(elapsed) && r.kind !== 'level') {
-          const done = r.kind === 'end' ? 'All 15 worlds complete! You can replay any level.' : `World ${lv.world} complete!`;
+          const done = r.kind === 'end' ? 'All 15 levels complete! You can replay any level.' : `Level ${lv.index} complete!`;
           text(ctx, done, W / 2, 568, { size: 26, align: 'center', color: C.gold });
         }
         if (!revealDone(elapsed)) text(ctx, 'Click or press Enter to skip', W / 2, 690, { size: 18, align: 'center', color: C.dim });
       } else {
         text(ctx, 'Defeated', W / 2, 150, { size: 80, align: 'center', color: C.bad });
-        text(ctx, `Level ${lv.world}-${lv.stage}: attempt ${r.deaths}`, W / 2, 230, { size: 28, align: 'center' });
+        text(ctx, `Level ${lv.index}, the ${flow.bossName(lv.index)}: attempt ${r.deaths}`, W / 2, 230, { size: 28, align: 'center' });
         const soft = Math.round((1 - rules.mercyMultiplier(r.deaths)) * 100);
         text(ctx, soft > 0 ? `Next try: enemies hit ${soft}% softer.` : 'Enemies hit at full strength.', W / 2, 296, { size: 24, align: 'center', color: C.gold });
-        text(ctx, 'Your coins and upgrades are kept. Spend them in the hub!', W / 2, 346, { size: 22, align: 'center', color: C.dim });
+        text(ctx, 'Your coins and upgrades are kept. Try again starts right at the boss.', W / 2, 346, { size: 22, align: 'center', color: C.dim });
         text(ctx, `Coins: ${app.save.coins}`, W / 2, 410, { size: 28, align: 'center', color: C.gold });
         const tips = [];
         if (flow.belowRecommended(app.save, lv.world)) {
-          tips.push(`Your hero is level ${heroNow(app.save)}; this world is made for level ${rules.recommendedHeroLevel(lv.world)}. Replay earlier levels and upgrade first.`);
+          tips.push(`Your hero is level ${heroNow(app.save)}; this boss is made for level ${rules.recommendedHeroLevel(lv.world)}. Upgrade in the hub first.`);
         }
-        if (lv && lv.boss) tips.push(BOSS_TIP);
+        tips.push(BOSS_TIP);
         tips.forEach((tip, i) => text(ctx, tip, W / 2, 470 + i * 34, { size: 22, align: 'center', color: C.good, maxW: 1200 }));
       }
     };
     return { items, def, decor };
   }
 
-  // ---------- world title card ----------
+  // ---------- title cards: before the climb, and between the door and the boss ----------
 
   // A full-screen invisible item: a click (or Enter once the guard has passed) starts the battle at once.
   function buildCard(app) {
-    const c = app.card;
-    const lv = flow.levelDef(c ? c.levelIndex : 1) || flow.levelDef(1);
+    const c = app.card || { levelIndex: 1, t0: 0, phase: 'climb' };
+    const lv = flow.levelDef(c.levelIndex) || flow.levelDef(1);
     const items = [Object.assign(button('cardgo', 0, 0, W, H, ''), { draw: () => {}, noRing: true })];
     const decor = (ctx) => {
-      const k = ease((app.clock - (c ? c.t0 : 0)) / 0.35);
-      const bossIndex = rules.levelIndexOf(lv.world, rules.STAGES_PER_WORLD);
-      const below = flow.belowRecommended(app.save, lv.world);
-      ctx.fillStyle = `rgba(8, 4, 16, ${0.55 * k})`;
+      const k = ease((app.clock - c.t0) / 0.35);
+      const line = (s, y, size, color, maxW = 1160) => text(ctx, s, W / 2, y, { size, align: 'center', color, maxW });
+      ctx.fillStyle = `rgba(8, 4, 16, ${0.62 * k})`;
       ctx.fillRect(0, 0, W, H);
       ctx.save();
       ctx.globalAlpha = k;
-      text(ctx, `WORLD ${lv.world}`, W / 2, 250, { size: 56, align: 'center', color: C.dim });
-      text(ctx, flow.worldName(lv.world), W / 2, 330, { size: 92, align: 'center', color: C.gold, maxW: 1160 });
-      text(ctx, `Boss: ${flow.bossName(bossIndex)}`, W / 2, 410, { size: 34, align: 'center' });
-      const rec = `Recommended hero level: ${rules.recommendedHeroLevel(lv.world)}`;
-      text(ctx, below ? `${rec}  -  yours is ${heroNow(app.save)}` : rec, W / 2, 470, { size: 26, align: 'center', color: below ? C.gold : C.dim });
-      text(ctx, 'Click or press Enter to start', W / 2, 600, { size: 20, align: 'center', color: C.dim });
-      bar(ctx, { x: W / 2 - 160, y: 628, w: 320, h: 12 }, (app.clock - (c ? c.t0 : 0)) / flow.CARD_TIME, C.gold);
+      if (c.phase === 'boss') {
+        line('The door is open!', 190, 62, C.gold);
+        if (c.coins > 0) line(`+${c.coins} coins from the climb`, 262, 28, C.good);
+        line('Now beat the boss:', 340, 30, C.dim);
+        line(flow.bossName(lv.index), 420, 86, C.bad);
+        line('J: attack    K: dash    L: special    Space: jump', 510, 24, C.text);
+      } else {
+        line(`LEVEL ${lv.index}`, 160, 48, C.dim);
+        line(flow.worldName(lv.world), 240, 88, C.gold);
+        line(levelView.GOALS[lv.objective], 338, 32, C.text);
+        line(`Behind the door waits the ${flow.bossName(lv.index)}.`, 390, 26, C.dim);
+        line('Arrows: move    Space: jump    Down + Space: drop down    J: attack', 456, 24, C.text);
+        const rec = `Recommended hero level: ${rules.recommendedHeroLevel(lv.world)}`;
+        const below = flow.belowRecommended(app.save, lv.world);
+        line(below ? `${rec}  -  yours is ${heroNow(app.save)}` : rec, 516, 24, below ? C.gold : C.dim);
+      }
+      line('Click or press Enter to start', 600, 20, C.dim);
+      bar(ctx, { x: W / 2 - 160, y: 628, w: 320, h: 12 }, (app.clock - c.t0) / flow.CARD_TIME, C.gold);
       ctx.restore();
     };
     return { items, def: 'cardgo', decor };
@@ -370,7 +420,7 @@
 
   function draw(ctx, app, t, view) {
     if (app.screen === 'battle' && app.battle) {
-      art.drawBattle(ctx, app.battle, app.battleClock, { cameraX: app.cameraX, skinRarity: app.battle.skinRarity });
+      art.drawBattle(ctx, app.battle, app.battleClock, { cameraX: app.camera.x, cameraY: app.camera.y, skinRarity: app.battle.skinRarity });
     } else {
       art.drawBackdrop(ctx, t, backdropWorld(app));
     }

@@ -508,7 +508,9 @@ function render(level) {
   return [...head, ...rows.map((r, i) => `${String(rows.length - 1 - i).padStart(3)} ${r}`), ...head.slice().reverse()].join('\n');
 }
 
-module.exports = { check, analyse, analyseAll, search, render, MIN_WINDOW };
+const SCRIPTS = [...WALKS, ...JUMPS, ...DROPS]; // the everyday moves (tests/e2e/route.js plays a level with them)
+
+module.exports = { check, analyse, analyseAll, search, render, run, SCRIPTS, MIN_WINDOW };
 
 if (!isMainThread && workerData && workerData.reachLevel) parentPort.postMessage(analyse(workerData.reachLevel));
 else if (require.main === module) {

@@ -74,6 +74,52 @@
       ],
       noise: { dur: 0.4, vol: 0.3 },
     },
+    // ---------- level events ----------
+    crystal: {
+      tones: [
+        { type: 'sine', f0: 880, f1: 880, dur: 0.12, vol: 0.4 },
+        { type: 'sine', f0: 1175, f1: 1175, at: 0.08, dur: 0.12, vol: 0.4 },
+        { type: 'sine', f0: 1760, f1: 1760, at: 0.16, dur: 0.35, vol: 0.35 },
+      ],
+    },
+    button: {
+      tones: [{ type: 'square', f0: 260, f1: 520, dur: 0.18, vol: 0.4 }],
+      noise: { dur: 0.06, vol: 0.3 },
+    },
+    lever: {
+      tones: [{ type: 'square', f0: 180, f1: 420, dur: 0.2, vol: 0.4 }],
+      noise: { dur: 0.1, vol: 0.35 },
+    },
+    placed: {
+      tones: [
+        { type: 'triangle', f0: 659, f1: 659, dur: 0.14, vol: 0.4 },
+        { type: 'triangle', f0: 988, f1: 988, at: 0.12, dur: 0.3, vol: 0.4 },
+      ],
+    },
+    doorOpen: {
+      tones: [
+        { type: 'triangle', f0: 392, f1: 392, at: 0.15, dur: 0.15, vol: 0.45 },
+        { type: 'triangle', f0: 523, f1: 523, at: 0.3, dur: 0.15, vol: 0.45 },
+        { type: 'triangle', f0: 784, f1: 784, at: 0.45, dur: 0.4, vol: 0.45 },
+      ],
+      noise: { dur: 0.3, vol: 0.2 },
+    },
+    checkpoint: {
+      tones: [
+        { type: 'sine', f0: 523, f1: 784, dur: 0.2, vol: 0.4 },
+        { type: 'sine', f0: 784, f1: 1047, at: 0.18, dur: 0.25, vol: 0.35 },
+      ],
+    },
+    spring: { tones: [{ type: 'sine', f0: 200, f1: 1100, dur: 0.3, vol: 0.45 }] },
+    crumble: {
+      tones: [{ type: 'sawtooth', f0: 110, f1: 40, dur: 0.3, vol: 0.3 }],
+      noise: { dur: 0.3, vol: 0.4 },
+    },
+    hazard: {
+      tones: [{ type: 'sawtooth', f0: 500, f1: 80, dur: 0.3, vol: 0.45 }],
+      noise: { dur: 0.2, vol: 0.3 },
+    },
+    respawn: { tones: [{ type: 'sine', f0: 300, f1: 900, at: 0.2, dur: 0.3, vol: 0.35 }] },
     // a meteor or a pounce lands
     impact: {
       tones: [{ type: 'sine', f0: 150, f1: 45, dur: 0.3, vol: 0.5 }],

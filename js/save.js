@@ -4,7 +4,7 @@
   const { HEROES, WEAPONS } = data;
 
   const KEY = 'shardHeroes.save';
-  const VERSION = 2;
+  const VERSION = 3;
 
   // Built from the data tables, so adding a hero or weapon type there needs no change here: every hero is
   // unlocked from the start and the player owns one Normal level-0 weapon of every type (uids w1..wN).
@@ -31,14 +31,17 @@
     };
   }
 
-  // Brings a stored object up to the current version without losing anything: v1 (one world, 3 heroes)
-  // is the same data with a new version number (flow.repairSave then adds the new heroes and weapon types);
-  // v2 is returned as is; any other version (future, 0, "1", missing) is not ours to read -> null.
+  // Brings a stored object up to the current version, keeping everything a player earned. v1 (one world) starts again at
+  // level 1; v2 (75 levels, five to a world) unlocks the level of the world it had reached and keeps `complete`. Deaths
+  // counted against the old levels are dropped. Any other version (future, 0, "1", missing) is not ours to read -> null.
   function migrate(stored) {
     if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return null;
-    if (stored.version === 1) return { ...stored, version: VERSION };
     if (stored.version === VERSION) return stored;
-    return null;
+    if (stored.version !== 1 && stored.version !== 2) return null;
+    const old = (stored.version === 2 && stored.progress) || {};
+    const world = Number.isFinite(old.highestLevel) ? Math.ceil(old.highestLevel / 5) : 1;
+    const progress = { highestLevel: Math.min(15, Math.max(1, world)), deaths: {}, complete: old.complete === true };
+    return { ...stored, version: VERSION, progress };
   }
 
   // True when a loaded value has the same kind as the default one, so a hand-edited or

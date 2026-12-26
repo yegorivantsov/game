@@ -3,7 +3,7 @@
 // card), the result of a finished battle and the per-frame screen timers. main.js owns the browser side
 // (canvas, input, storage); it passes the few effects this file needs, so it also runs in Node (tests/actions.test.js).
 //
-//   const A = SH.actions.create({ app, go, toast, persist, freshStart, resume, cameraTarget, audio, rng });
+//   const A = SH.actions.create({ app, go, toast, persist, freshStart, resume, audio, rng });
 //   A.act(id) / A.activate(item) / A.back() / A.startBattle(i) / A.finishBattle() / A.tick() / A.select(i)
 (function (root) {
   const SH = (root.SH = root.SH || {});
@@ -15,6 +15,7 @@
   const ui = req('ui', './ui.js');
   const art = req('art', './art.js');
   const screens = req('screens', './screens.js');
+  const levelView = req('levelView', './level_view.js');
 
   const WHY = {
     coins: 'Not enough coins',
@@ -24,35 +25,25 @@
     locked: 'This level is locked',
   };
 
-  // Why a world chip is locked (hub.js shows the same text on the disabled chip).
-  const worldWhy = (world) => `Beat the World ${world - 1} boss first`;
-
   function create(env) {
     const { app, go, toast, persist, freshStart, audio } = env;
     const rng = env.rng || Math.random;
 
     // ---------- selection ----------
 
-    // Selects a level (and its world) on the map. Only an existing, unlocked level can be selected.
+    // Selects a level on the map. Only an existing, unlocked level can be selected.
     function select(levelIndex) {
       if (!flow.canStart(app.save, levelIndex)) return false;
       app.sel.level = levelIndex;
-      app.sel.world = rules.worldOf(levelIndex);
       return true;
-    }
-
-    function selectWorld(world) {
-      const r = flow.worldSelection(app.save, world);
-      if (!r.ok) return toast(r.reason === 'locked' ? worldWhy(world) : WHY.missing, false);
-      select(r.level);
-      app.focusId = `world:${world}`;
     }
 
     // ---------- battle ----------
 
-    // The one place a battle is created. Locked or non-existent levels never start, whoever asks.
-    function beginBattle(levelIndex) {
-      const o = flow.battleOptions(app.save, levelIndex, Math.floor(rng() * 4294967296));
+    // The one place a battle is created: the climb, or with `phase` 'boss' the arena fight that follows it. Locked or
+    // non-existent levels never start, whoever asks.
+    function beginBattle(levelIndex, phase) {
+      const o = flow.battleOptions(app.save, levelIndex, Math.floor(rng() * 4294967296), phase);
       if (!o.ok) {
         if (app.screen === 'card') go('hub');
         return toast(WHY[o.reason] || WHY.missing, false);
@@ -71,22 +62,33 @@
       app.acc = 0;
       app.battleClock = 0;
       app.endTimer = 0;
-      app.cameraX = env.cameraTarget(b);
+      app.camera = levelView.snapCamera(b);
       go('battle');
     }
 
-    // Stage 1 of a world shows the world title card first (it starts the battle by itself: see tick).
-    function startBattle(levelIndex, skipCard) {
-      if (!flow.canStart(app.save, levelIndex)) return toast(WHY.locked, false);
-      if (skipCard || !flow.needsCard(levelIndex)) return beginBattle(levelIndex);
-      app.card = { levelIndex, t0: app.clock };
+    function showCard(card) {
+      app.card = Object.assign(card, { t0: app.clock });
       go('card');
+    }
+
+    // A level opens with its title card (it starts the climb by itself: see tick). `phase` 'boss' (a retry) goes
+    // straight to the boss.
+    function startBattle(levelIndex, phase) {
+      if (!flow.canStart(app.save, levelIndex)) return toast(WHY.locked, false);
+      if (phase === 'boss') return beginBattle(levelIndex, phase);
+      showCard({ levelIndex, phase: 'climb' });
     }
 
     function finishBattle() {
       const b = app.battle;
       app.battle = null; // before the reward: a second call can never grant it twice
       const levelIndex = b.levelIndex;
+      if (b.status === 'through') {
+        // Through the door: the climb's coins are safe now, and the boss comes next.
+        const r = economy.grantPickedCoins(app.save, levelIndex, b.coinsPicked);
+        persist();
+        return showCard({ levelIndex, phase: 'boss', coins: r.ok ? r.coins : 0 });
+      }
       if (b.status === 'won') {
         const r = economy.grantLevelReward(app.save, levelIndex, rng);
         persist();
@@ -99,8 +101,8 @@
           kind: flow.celebration(levelIndex, r.firstClear),
           levelIndex,
           coins: r.coins,
+          chest: r.chest,
           item: r.item,
-          worldCleared: r.worldCleared,
           firstClear: r.firstClear,
           complete: r.complete,
           t0: app.clock,
@@ -160,8 +162,6 @@
           return;
         case 'title':
           return go('title');
-        case 'world':
-          return selectWorld(Number(a));
         case 'level':
           if (!select(Number(a))) return toast(WHY.locked, false);
           app.focusId = 'play';
@@ -169,7 +169,7 @@
         case 'play':
           return startBattle(app.sel.level);
         case 'cardgo':
-          return app.card ? beginBattle(app.card.levelIndex) : go('hub');
+          return app.card ? beginBattle(app.card.levelIndex, app.card.phase) : go('hub');
         case 'hero':
           if (s.selectedHero !== a && economy.selectHero(s, a).ok) flow.equipOwnWeapon(s);
           return persist();
@@ -215,7 +215,7 @@
           app.battle = null;
           return go('hub');
         case 'retry':
-          return startBattle(app.result.levelIndex, true); // no second title card after a defeat
+          return startBattle(app.result.levelIndex, 'boss'); // the climb is done: only the boss again
         case 'next': {
           const next = flow.nextPlayable(s, app.result.levelIndex);
           return next === null ? go('hub') : startBattle(next);
@@ -238,6 +238,7 @@
         case 'hub':
           return go('title');
         case 'card':
+          if (app.card && app.card.phase === 'boss') return; // leaving here would throw the climb away
           app.card = null;
           return go('hub');
         case 'result':
@@ -253,7 +254,7 @@
       if (app.screen === 'card') {
         if (!app.card) return go('hub');
         if (app.card.held) return; // the window lost focus: the card waits (a click or Enter still starts it)
-        if (app.clock - app.card.t0 >= flow.CARD_TIME - 1e-9) beginBattle(app.card.levelIndex);
+        if (app.clock - app.card.t0 >= flow.CARD_TIME - 1e-9) beginBattle(app.card.levelIndex, app.card.phase);
       } else if (app.screen === 'result' || app.screen === 'reveal') {
         const holder = app.screen === 'result' ? app.result : app.reveal;
         if (holder && holder.item && !holder.doneSeen && screens.revealDone(app.clock - holder.t0)) {
@@ -282,6 +283,6 @@
     return { holdCard, releaseCard, act, activate, back, tick, select, startBattle, beginBattle, finishBattle };
   }
 
-  SH.actions = { create, WHY, worldWhy };
+  SH.actions = { create, WHY };
   if (typeof module !== 'undefined') module.exports = SH.actions;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -178,6 +178,16 @@ test('every sfx type plays at least one sound after unlock', () => {
     'win',
     'lose',
     'phase',
+    'crystal',
+    'button',
+    'lever',
+    'placed',
+    'doorOpen',
+    'checkpoint',
+    'spring',
+    'crumble',
+    'hazard',
+    'respawn',
   ];
   for (const type of types) {
     const { a, ctx } = setup();

@@ -2,7 +2,17 @@
 (function (root) {
   const SH = (root.SH = root.SH || {});
   const worlds = typeof require !== 'undefined' ? require('./worlds.js') : SH.worlds;
-  const { WORLDS, BOSSES, LEVELS } = worlds;
+  const levels = typeof require !== 'undefined' ? require('./levels.js') : SH.levels;
+  const { WORLDS, BOSSES } = worlds;
+
+  // One level per world: level N is world N's platform climb, then its boss.
+  const LEVELS = levels.LEVELS15.map((l) => ({
+    index: l.index,
+    world: l.world,
+    boss: WORLDS[l.world - 1].boss,
+    objective: l.objective,
+    map: l.map,
+  }));
 
   const RARITIES = [
     { id: 'normal', name: 'Normal', mult: 1.0, weight: 55, color: '#9a9a9a' },
@@ -15,9 +25,9 @@
     { id: 'special', name: 'Special', mult: 3.0, weight: 0.05, color: '#ffd84a' },
   ];
 
-  // Hero/enemy/weapon numbers and wave sizes are tuned with the balance simulator (tools/sim.js); all 15
-  // worlds are calibrated (every cell of `npm run sim -- --world N --runs 300 --check` inside its band; the held-out
-  // seeds `--seed-offset 1000 --tolerance 3` too).
+  // Hero/enemy/weapon numbers are tuned with tools/sim.js, which checks that every boss can be beaten with the gear a
+  // player has by then (`npm run sim -- --check`).
+
   const HEROES = [
     {
       id: 'lirel',

@@ -5,25 +5,18 @@
   const { RARITIES, STONE_STATS, WORLDS, ECONOMY } = data;
 
   const MAX_LEVEL = ECONOMY.MAX_LEVEL;
-  const STAGES_PER_WORLD = 5; // stage 5 of every world is its boss (same constant as worlds.js)
-  const LEVEL_COUNT = WORLDS.length * STAGES_PER_WORLD;
+  const STAGES_PER_WORLD = 5; // a level pays what these five stages of its world paid before there was one level
+  const LEVEL_COUNT = WORLDS.length; // level N is world N
+  // The boss is scaled between the second and third of the five old stages: it is met before its level has paid anything,
+  // and tools/sim.js (kid-level bot) must still win at least half of its fights.
+  const BOSS_STAGE = 2.5;
 
-  // ---------- level index math: global index 1..75 <-> (world 1..15, stage 1..5) ----------
+  // ---------- level index math: level 1..15 is world 1..15 ----------
 
   const isInt = (v) => Number.isInteger(v);
 
   function worldOf(i) {
-    return isInt(i) && i >= 1 && i <= LEVEL_COUNT ? Math.ceil(i / STAGES_PER_WORLD) : null;
-  }
-
-  function stageOf(i) {
-    return worldOf(i) === null ? null : ((i - 1) % STAGES_PER_WORLD) + 1;
-  }
-
-  function levelIndexOf(world, stage) {
-    if (!isInt(world) || !isInt(stage)) return null;
-    if (world < 1 || world > WORLDS.length || stage < 1 || stage > STAGES_PER_WORLD) return null;
-    return (world - 1) * STAGES_PER_WORLD + stage;
+    return isInt(i) && i >= 1 && i <= LEVEL_COUNT ? i : null;
   }
 
   function rarityMult(r) {
@@ -130,6 +123,18 @@
     return Math.round(ECONOMY.COIN_BASE * stageMult * coinWorldMult(world) * bossMult);
   }
 
+  // What beating a level's boss pays.
+  function worldReward(world) {
+    let sum = 0;
+    for (let stage = 1; stage <= STAGES_PER_WORLD; stage++) sum += levelCoins(stage, world);
+    return sum;
+  }
+
+  // The coins found on the climb: a small extra, a tenth of the first stage's pay each.
+  function pickupCoins(count, world) {
+    return count > 0 ? count * Math.round(levelCoins(1, world) / 10) : 0;
+  }
+
   function chestPrice(world) {
     return Math.round(ECONOMY.CHEST_PRICE * coinWorldMult(world));
   }
@@ -137,9 +142,8 @@
   SH.rules = {
     MAX_LEVEL,
     STAGES_PER_WORLD,
+    BOSS_STAGE,
     worldOf,
-    stageOf,
-    levelIndexOf,
     rarityMult,
     socketCount,
     heroLevelMult,
@@ -155,6 +159,8 @@
     upgradeCost,
     coinWorldMult,
     levelCoins,
+    worldReward,
+    pickupCoins,
     chestPrice,
   };
   if (typeof module !== 'undefined') module.exports = SH.rules;

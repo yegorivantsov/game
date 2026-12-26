@@ -9,6 +9,7 @@
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
   const sprites = typeof require !== 'undefined' ? require('./sprites.js') : SH.sprites;
   const heroArt = typeof require !== 'undefined' ? require('./sprites_heroes.js') : SH.spritesHeroes;
+  const levelArt = typeof require !== 'undefined' ? require('./art_platform.js') : SH.artPlatform;
   const { HEROES, RARITIES, ENEMIES, WORLDS, BOSSES } = data;
   const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, lowerLimb, glow } = draw;
   const T = combat.TUNING;
@@ -148,6 +149,21 @@
     drawLayer2(ctx, pal, cameraX);
   }
 
+  // Behind a level: the sky and ridge stay, the trees sink as the camera climbs, and all of it is dimmed a little so the
+  // platforms in front stand out.
+  function drawLevelScenery(ctx, world, camera, t) {
+    const pal = paletteOf(world);
+    drawLayer0(ctx, pal, camera.x, t);
+    ctx.save();
+    ctx.translate(0, camera.y * 0.25);
+    drawLayer1(ctx, pal, camera.x);
+    ctx.fillStyle = pal.hill;
+    ctx.fillRect(-20, GROUND_Y + 20, VIEW_W + 40, VIEW_H);
+    ctx.restore();
+    ctx.fillStyle = 'rgba(18,10,34,0.28)';
+    ctx.fillRect(-20, -20, VIEW_W + 40, VIEW_H + 40);
+  }
+
   function drawOverlay(ctx) {
     // paper grain: fixed specks (same every frame), then a soft vignette
     for (const [color, salt] of [['rgba(255,255,255,0.07)', 21], ['rgba(20,10,30,0.08)', 22]]) {
@@ -206,10 +222,12 @@
     }
 
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(h.x, GROUND_Y + 2, 22 - Math.min(10, h.y / 12), 6, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (!b.map || h.onGround) {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(h.x, GROUND_Y + 2 - (b.map ? h.y : 0), 22 - (b.map ? 0 : Math.min(10, h.y / 12)), 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.translate(h.x, GROUND_Y - h.y);
     ctx.scale(h.facing, 1);
     if (dead) ctx.rotate(-Math.PI / 2);
@@ -393,13 +411,21 @@
       ph: e.x * 0.08,
       roar,
     };
-    if (winding) drawWarning(ctx, e, def, t);
+    const lift = b.map ? e.y : 0; // a level enemy's floor; in the arena a leaping beast's warnings stay on the ground
+    if (winding) {
+      ctx.save();
+      ctx.translate(0, -lift);
+      drawWarning(ctx, e, def, t);
+      ctx.restore();
+    }
     const tint = winding ? 0.3 + 0.4 * (0.5 + 0.5 * Math.sin(t * 28)) : 0;
     const P = pen(ctx, 40 + e.id, t, tint, hueOf(e, b.world));
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.ellipse(e.x, GROUND_Y + 2, bd.hw + 4, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (!(b.map && def.flying)) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(e.x, GROUND_Y - lift + 2, bd.hw + 4, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.save();
     ctx.translate(e.x, GROUND_Y - e.y - (def.flying ? FLY_HEIGHT : 0));
     ctx.scale(e.facing, 1);
@@ -543,7 +569,7 @@
       for (let i = 0; i < 4; i++) {
         ctx.fillStyle = 'rgba(220,210,190,0.7)';
         ctx.beginPath();
-        ctx.arc(f.x - i * 14 * (1 + k), GROUND_Y - 8 - k * 14, 6 + 8 * k, 0, Math.PI * 2);
+        ctx.arc(f.x - i * 14 * (1 + k), f.sy - 8 - k * 14, 6 + 8 * k, 0, Math.PI * 2);
         ctx.fill();
       }
     } else if (f.type === 'special') {
@@ -557,16 +583,23 @@
 
   // ---------- battle ----------
 
+  // opts.cameraX / cameraY: the world point at the bottom left of the view (cameraY only on a level).
   function drawBattle(ctx, b, t, opts) {
     const o = opts || {};
-    const cameraX = o.cameraX || 0;
+    const camera = { x: o.cameraX || 0, y: o.cameraY || 0 };
     const skin = o.skinRarity !== undefined ? o.skinRarity : b.skinRarity;
     ingest(b, t);
     const [sx, sy] = shakeOf(b, t);
     ctx.save();
     ctx.translate(sx, sy);
-    drawScenery(ctx, b.world, cameraX, t);
-    ctx.translate(parallaxOffset(cameraX, 2), 0); // from here on: world x, ground at GROUND_Y
+    if (b.map) {
+      drawLevelScenery(ctx, b.world, camera, t);
+      ctx.translate(-camera.x, VIEW_H - GROUND_Y + camera.y); // from here on: world x, height h at GROUND_Y - h
+      levelArt.drawLevel(ctx, b, t, camera, GROUND_Y, paletteOf(b.world));
+    } else {
+      drawScenery(ctx, b.world, camera.x, t);
+      ctx.translate(parallaxOffset(camera.x, 2), 0); // from here on: world x, ground at GROUND_Y
+    }
     for (const e of b.enemies) if (e.state !== 'dead') drawEnemy(ctx, b, e, t);
     drawHero(ctx, b, t, skin === undefined ? null : skin);
     for (const p of b.projectiles) drawProjectile(ctx, p, t);

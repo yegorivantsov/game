@@ -11,7 +11,7 @@
   const ui = typeof require !== 'undefined' ? require('./ui.js') : SH.ui;
   const art = typeof require !== 'undefined' ? require('./art.js') : SH.art;
   const specials = typeof require !== 'undefined' ? require('./specials.js') : SH.specials;
-  const { HEROES, WEAPONS, ECONOMY, RARITIES, WORLDS } = data;
+  const { HEROES, WEAPONS, ECONOMY, RARITIES } = data;
   const { C, text, panel, button, drawItem } = ui;
 
   const TABS = [
@@ -66,98 +66,59 @@
 
   // ---------- Map ----------
 
-  const NODE_Y = 340; // centre line of the five level nodes
+  const TILE = { x0: 70, y0: 162, w: 220, h: 94, dx: 230, dy: 104, cols: 5 };
+  const GOAL_NAMES = { button: 'find the button', lever: 'find the lever', crystals: 'collect three crystals' };
 
-  function levelNode(app, lv, x) {
-    const s = app.save;
-    const unlocked = flow.isLevelUnlocked(s, lv.index);
-    const why = lv.stage === 1 ? 'Beat the previous boss first' : `Win level ${lv.stage - 1} first`;
-    const it = button(`level:${lv.index}`, x - 56, NODE_Y - 56, 112, 112, String(lv.stage), unlocked, why);
-    it.draw = (ctx, item, focused, t) => {
-      const sel = app.sel.level === lv.index;
-      const r = sel ? 52 : 46;
-      const cx = x;
-      const cy = NODE_Y;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = !unlocked ? '#3a3548' : lv.boss ? '#7a2a2a' : '#2f6b44';
-      ctx.fill();
-      ctx.lineWidth = sel ? 6 : 3;
-      ctx.strokeStyle = sel ? C.gold : unlocked ? '#d9cfae' : '#57506a';
-      ctx.stroke();
-      ctx.restore();
-      text(ctx, lv.boss ? 'BOSS' : String(lv.stage), cx, cy - 2, { size: lv.boss ? 26 : 40, align: 'center', color: unlocked ? C.text : '#9189a8', outline: unlocked });
-      text(ctx, !unlocked ? 'Locked' : lv.boss ? flow.bossName(lv.index) : `Level ${lv.stage}`, cx, cy + 74, { size: 18, align: 'center', color: unlocked ? C.text : '#9189a8', outline: unlocked });
-      if (focused && unlocked) ui.focusRing(ctx, { x: cx - r, y: cy - r, w: r * 2, h: r * 2 }, t);
-    };
-    it.noRing = true;
-    return it;
-  }
-
-  // The 15 world chips in one row. A locked chip is greyed but the keyboard can still land on it (`reach`),
-  // so Enter explains why it is locked instead of silently skipping it.
-  const CHIP = { x0: 58, y: 160, w: 72, h: 44, gap: 6 };
-
-  function worldChip(app, world) {
-    const open = flow.isWorldUnlocked(app.save, world);
-    const r = { x: CHIP.x0 + (world - 1) * (CHIP.w + CHIP.gap), y: CHIP.y, w: CHIP.w, h: CHIP.h };
-    const it = button(`world:${world}`, r.x, r.y, r.w, r.h, String(world), open, `Beat the World ${world - 1} boss first`);
+  // One tile per level. A locked tile is greyed but the keyboard can still land on it (`reach`), so Enter says why.
+  function levelTile(app, lv) {
+    const unlocked = flow.isLevelUnlocked(app.save, lv.index);
+    const n = lv.index - 1;
+    const x = TILE.x0 + (n % TILE.cols) * TILE.dx;
+    const y = TILE.y0 + Math.floor(n / TILE.cols) * TILE.dy;
+    const it = button(`level:${lv.index}`, x, y, TILE.w, TILE.h, String(lv.index), unlocked, `Beat level ${lv.index - 1} first`);
     it.reach = true;
     it.noRing = true;
     it.draw = (ctx, item, focused, t) => {
-      const cur = (flow.levelDef(app.sel.level) || flow.levelDef(1)).world === world;
-      ui.roundRect(ctx, item.rect, 10);
-      ctx.fillStyle = !open ? '#231f30' : cur ? '#5e4a8f' : focused ? '#4d3d78' : C.btn;
+      const sel = app.sel.level === lv.index;
+      ui.roundRect(ctx, item.rect, 12);
+      ctx.fillStyle = !unlocked ? '#231f30' : sel ? '#4d3d78' : focused ? '#3f3260' : '#2c2442';
       ctx.fill();
-      ctx.lineWidth = cur ? 4 : 2;
-      ctx.strokeStyle = cur ? C.gold : open ? C.edge : '#3d3750';
+      ctx.lineWidth = sel ? 5 : 2;
+      ctx.strokeStyle = sel ? C.gold : unlocked ? C.edge : '#3d3750';
       ctx.stroke();
-      text(ctx, String(world), r.x + r.w / 2, r.y + r.h / 2, { size: 24, align: 'center', color: open ? C.text : '#8a82a3', outline: open });
+      ctx.fillStyle = unlocked ? art.paletteOf(lv.world).grass : '#3a3548';
+      ctx.fillRect(x + 8, y + 10, 8, TILE.h - 20);
+      const color = unlocked ? C.text : '#8a82a3';
+      text(ctx, String(lv.index), x + 48, y + TILE.h / 2, { size: 40, align: 'center', color: unlocked ? C.gold : color, outline: unlocked });
+      text(ctx, flow.worldName(lv.world), x + 80, y + 32, { size: 19, color, outline: unlocked, maxW: 130 });
+      text(ctx, unlocked ? flow.bossName(lv.index) : 'Locked', x + 80, y + 62, { size: 15, color: C.dim, outline: false, maxW: 130 });
       if (focused) ui.focusRing(ctx, item.rect, t);
     };
     return it;
   }
 
-  // World chips, the five levels of the selected world, its details and the play button.
+  // The 15 level tiles, the selected level's details and the play button.
   function buildMap(app, items) {
     const s = app.save;
     const lv = flow.levelDef(app.sel.level) || flow.levelDef(1);
-    const levels = flow.worldLevels(lv.world);
-    for (let w = 1; w <= WORLDS.length; w++) items.push(worldChip(app, w));
-    levels.forEach((l, i) => items.push(levelNode(app, l, 150 + i * 245)));
-    const playWhy = lv.stage === 1 ? 'Beat the previous boss first' : `Win level ${lv.stage - 1} first`;
-    items.push(button('play', 940, 536, 260, 84, `Play level ${lv.stage}`, flow.isLevelUnlocked(s, lv.index), playWhy));
+    for (let i = 1; i <= flow.lastLevel(); i++) items.push(levelTile(app, flow.levelDef(i)));
+    const playWhy = `Beat level ${lv.index - 1} first`;
+    items.push(button('play', 940, 536, 260, 84, `Play level ${lv.index}`, flow.isLevelUnlocked(s, lv.index), playWhy));
     const deaths = flow.deathsOn(s, lv.index);
     const mercy = Math.round((1 - rules.mercyMultiplier(deaths)) * 100);
     const recommended = rules.recommendedHeroLevel(lv.world);
     const below = flow.belowRecommended(s, lv.world);
-    const bossOfWorld = flow.bossName(rules.levelIndexOf(lv.world, rules.STAGES_PER_WORLD));
     const decor = (ctx) => {
-      ctx.save();
-      ctx.strokeStyle = '#6b5a3a';
-      ctx.lineWidth = 6;
-      ctx.setLineDash([14, 10]);
-      ctx.beginPath();
-      ctx.moveTo(150, NODE_Y);
-      ctx.lineTo(150 + (levels.length - 1) * 245, NODE_Y);
-      ctx.stroke();
-      ctx.restore();
-      text(ctx, `World ${lv.world}: ${flow.worldName(lv.world)}`, 80, 234, { size: 28, color: C.gold, maxW: 700 });
-      text(ctx, `Boss: ${bossOfWorld}`, 1200, 234, { size: 22, align: 'right', maxW: 360 });
-      if (s.progress.complete) text(ctx, 'Crown: you cleared all 15 worlds!', 80, 262, { size: 20, color: C.gold, outline: false });
-      const label = `Level ${lv.world}-${lv.stage}`;
-      text(ctx, lv.boss ? `${label}: ${flow.bossName(lv.index)}` : label, 80, 462, { size: 34, maxW: 840 });
-      const waves = lv.boss ? 'A single, very tough boss with three phases' : `${lv.waves.length} waves of enemies`;
-      text(ctx, waves, 80, 498, { size: 22, color: C.dim });
-      const reward = rules.levelCoins(lv.stage, lv.world);
-      const prize = lv.boss ? `a weapon (${RARITIES[rules.bossMinRarity(lv.world)].name} or better)` : 'a chest';
-      text(ctx, `Reward: ${coinsText(reward)} and ${prize}`, 80, 530, { size: 22, color: C.good, maxW: 840 });
+      text(ctx, `Level ${lv.index}: ${flow.worldName(lv.world)}`, 80, 494, { size: 30, color: C.gold, maxW: 820 });
+      if (s.progress.complete) text(ctx, 'Crown: you cleared all 15 levels!', 1200, 494, { size: 20, align: 'right', color: C.gold, outline: false });
+      text(ctx, `Climb: ${GOAL_NAMES[lv.objective]}, reach the door, then beat the ${flow.bossName(lv.index)}.`, 80, 532, { size: 22, maxW: 840 });
+      const prize = `a chest and a weapon (${RARITIES[rules.bossMinRarity(lv.world)].name} or better)`;
+      text(ctx, `Reward: ${coinsText(rules.worldReward(lv.world))}, ${prize}`, 80, 564, { size: 21, color: C.good, maxW: 840 });
       const heroNow = heroLevel(s, s.selectedHero);
       const rec = below ? `Recommended hero level: ${recommended}  -  yours is ${heroNow}, so train first` : `Recommended hero level: ${recommended}`;
-      text(ctx, rec, 80, 562, { size: 22, color: below ? C.gold : C.dim, maxW: 840 });
-      if (deaths > 0) text(ctx, `Defeated ${deaths}x here: enemies hit ${mercy}% softer`, 80, 592, { size: 20, color: C.gold });
-      if (lv.boss) text(ctx, 'Tip: replay earlier levels for coins and chests, then upgrade in the hub.', 80, 624, { size: 20, color: C.good, maxW: 840 });
+      text(ctx, rec, 80, 596, { size: 21, color: below ? C.gold : C.dim, maxW: 840 });
+      if (deaths > 0) text(ctx, `Boss won ${deaths}x here: it hits ${mercy}% softer now.`, 80, 628, { size: 20, color: C.gold });
+      else if (lv.index > 1) text(ctx, 'Tip: replay earlier levels for coins and chests, then upgrade in the hub.', 80, 628, { size: 20, color: C.good, maxW: 840 });
     };
     return { def: 'play', decor };
   }

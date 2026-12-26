@@ -3,12 +3,13 @@
 // pointer and keyboard wiring, localStorage and audio hookup. Everything else is in the other files.
 (function () {
   const SH = window.SH;
-  const { combat, input, flow, ui, screens, art } = SH;
+  const { combat, input, flow, ui, screens, levelView } = SH;
 
   const STEP = 1 / 60; // fixed simulation step
   const MAX_FRAME = 1 / 30; // a longer frame (slow device, tab switch) is clamped: no teleporting
   const MAX_STEPS = 4;
   const END_DELAY = 1.4; // seconds the finished battle stays on screen before the result screen
+  const DOOR_DELAY = 0.9; // ... and the climb, once through the door
 
   const BACKUP_KEY = `${SH.save.KEY}.backup`;
 
@@ -36,7 +37,7 @@
     save: null,
     focusId: null,
     hubTab: 'map',
-    sel: { world: 1, level: 1, weapon: null },
+    sel: { level: 1, weapon: null },
     pages: { weapons: 0, stones: 0, skins: 0 },
     toast: null,
     notice: null,
@@ -46,11 +47,11 @@
     clock: 0, // UI time, always runs
     enteredAt: 0, // app.clock when the current screen (or its chest animation end) began
     battleClock: 0, // art time, runs only while the simulation does
-    cameraX: 0,
+    camera: { x: 0, y: 0 }, // the world point at the bottom left of the battle view
     endTimer: 0,
     result: null,
     reveal: null,
-    card: null, // the world title card: { levelIndex, t0 }
+    card: null, // a title card: { levelIndex, t0, phase: 'climb' | 'boss', coins }
     muted: false,
   };
   SH.app = app; // handy for debugging and browser tests
@@ -62,11 +63,12 @@
   // A fallback game (see freshStart) lives in memory only. The stored save is backed up under its own
   // key right before the first real write over it, so a code bug can never silently wipe progress.
   let backupRaw = null;
+  let backupKey = BACKUP_KEY;
 
   function persist() {
     if (backupRaw !== null) {
       // Overwrite the stored save only once its backup is confirmed (written now or already there).
-      if (flow.backupStored(storage, BACKUP_KEY, backupRaw) === 'failed') {
+      if (flow.backupStored(storage, backupKey, backupRaw) === 'failed') {
         return toast('Could not back up the old save, so progress is not saved right now', false);
       }
       backupRaw = null;
@@ -79,7 +81,7 @@
 
   function resetView() {
     app.hubTab = 'map';
-    app.sel = { world: 1, level: 1, weapon: null };
+    app.sel = { level: 1, weapon: null };
     app.pages = { weapons: 0, stones: 0, skins: 0 };
     app.battle = null;
     app.result = null;
@@ -94,7 +96,10 @@
     if (backupRaw === null) {
       try {
         const raw = storage && storage.getItem(SH.save.KEY);
-        if (typeof raw === 'string') backupRaw = raw;
+        if (typeof raw === 'string') {
+          backupRaw = raw;
+          backupKey = flow.backupSlot(storage, BACKUP_KEY, raw, flow.storedVersion(storage, SH.save.KEY));
+        }
       } catch (e) {
         backupRaw = null;
       }
@@ -106,8 +111,9 @@
   }
 
   function loadGame() {
-    const problem = flow.saveProblem(storage, SH.save.KEY, [1, SH.save.VERSION]);
-    const migrated = !problem && flow.storedVersion(storage, SH.save.KEY) === 1;
+    const problem = flow.saveProblem(storage, SH.save.KEY, [1, 2, SH.save.VERSION]);
+    const version = flow.storedVersion(storage, SH.save.KEY);
+    const migrated = !problem && version !== null && version < SH.save.VERSION;
     let raw = null;
     try {
       raw = storage ? storage.getItem(SH.save.KEY) : null;
@@ -118,6 +124,7 @@
     app.save = r.save;
     // The first persist() replaces a damaged/repaired/migrated stored save: keep the original under the backup key.
     backupRaw = flow.backupCandidate(problem, r.repaired || migrated, raw);
+    if (backupRaw !== null) backupKey = flow.backupSlot(storage, BACKUP_KEY, backupRaw, version);
     if (problem) app.notice = { text: 'The saved game was unreadable, so a new one was started.', good: false };
     else if (migrated) app.notice = flow.migrationNotice(app.save);
     else if (r.repaired) app.notice = { text: 'Some damaged save data was repaired.', good: false };
@@ -139,7 +146,7 @@
   }
 
   function musicFor(screen) {
-    if (screen === 'battle') return app.battle && flow.levelDef(app.battle.levelIndex).boss ? 'boss' : 'battle';
+    if (screen === 'battle') return app.battle && !app.battle.map ? 'boss' : 'battle';
     return 'menu';
   }
 
@@ -166,10 +173,6 @@
   }
 
   // ---------- battle ----------
-
-  function cameraTarget(b) {
-    return Math.max(0, Math.min(combat.TUNING.ARENA_W - art.VIEW_W, b.hero.x - art.VIEW_W / 2));
-  }
 
   function pauseBattle() {
     if (app.screen === 'battle' && app.battle && app.battle.status === 'running' && !app.paused) {
@@ -211,13 +214,12 @@
       if (steps > 0) b.events = frameEvents;
     } else {
       app.endTimer += dt;
-      if (app.endTimer >= END_DELAY) return A.finishBattle();
+      if (app.endTimer >= (b.status === 'through' ? DOOR_DELAY : END_DELAY)) return A.finishBattle();
     }
-    const target = cameraTarget(b);
-    app.cameraX += (target - app.cameraX) * Math.min(1, dt * 6);
+    app.camera = levelView.followCamera(app.camera, b, dt);
   }
 
-  const A = SH.actions.create({ app, go, toast, persist, freshStart, resume: resumeBattle, cameraTarget, audio, rng: Math.random });
+  const A = SH.actions.create({ app, go, toast, persist, freshStart, resume: resumeBattle, audio, rng: Math.random });
 
   // ---------- input ----------
 
