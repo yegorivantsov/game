@@ -5,6 +5,9 @@
 //
 //   node tools/reach.js [level ...] [--show]     check levels (default all); --show prints the maps
 //
+// analyse(level) adds the length of the shortest play-through and whether it can be done with forgiving jumps only:
+// every required jump between still floors works from a stretch at least MIN_WINDOW px wide.
+//
 // check(level) -> {ok, missing}. `missing` names every coin, checkpoint, crystal, button, lever and door never reached,
 // and 'softlock: ...' spots: a place the search stood on from which the door or an objective piece is no longer reached
 // by moving (getting hurt to be put back at a checkpoint does not count as a way out).
@@ -28,6 +31,8 @@ const CELL = 32;
 const MAX_FRAMES = 360;
 const FORK_EVERY = 24; // frames between tries while waiting for a mover or a lift
 const SWING_REACH = 50; // the shortest melee reach (daggers)
+const MIN_WINDOW = 48; // px of floor from which a required jump must work
+const STEP = 4; // how finely take-off spots are tried
 const DEFAULT_ROSTER = { melee: 'goblin', fast: 'wolf', ranged: 'mushroom' };
 
 const INPUTS = {};
@@ -59,6 +64,9 @@ const HOPS = [script({ jump: true })];
 for (const d of [-1, 1]) {
   HOPS.push(script({ jump: true, a: d, c: d }), script({ jump: true, a: d, t: 20 }), script({ a: d, c: d, t: MAX_FRAMES, off: true }));
 }
+// from a moving platform, along its round: the hops, and a jump up with a late steer
+const RIDES = [...HOPS];
+for (const d of [-1, 1]) RIDES.push(script({ jump: true, t: 14, c: d }));
 const IDLE = script({ t: 100 });
 // on a crumbling ledge: a few quick steps, then jump, before it goes (it shakes for 36 frames)
 const RUN_UPS = [];
@@ -95,6 +103,49 @@ function create(level) {
 }
 
 const goalName = (o) => `${o.kind}@${Math.floor(o.x / TILE)},${Math.floor(o.y / TILE)}`;
+
+// One key script from the battle's present state. `seen()` is called on the frames worth a look. Returns how it ended:
+// 'stand', 'spring' (just launched), 'hurt' or 'other'.
+function run(b, s, doorX, seen) {
+  const h = b.hero;
+  let left = false;
+  let x = null;
+  for (let f = 0; f < MAX_FRAMES; f++) {
+    const early = f < s.t && !(s.off && left);
+    const dir = early ? s.a : s.c;
+    combat.stepBattle(b, keys(dir, s.jump && f === s.at, s.down && f === s.at), FRAME);
+    if (b.events.length || Math.abs(h.x - doorX) <= 24) seen();
+    let spring = false;
+    for (const e of b.events) {
+      if (e.type === 'hazard' || e.type === 'respawn') return 'hurt';
+      if (e.type === 'spring') spring = true;
+    }
+    if (spring) return 'spring';
+    if (b.status !== 'running') break;
+    if (!h.onGround) left = true;
+    else if (left || (!s.jump && !s.off && f + 1 >= s.t)) {
+      if (h.surface !== 'ice' || Math.abs(h.vx) < 1) break; // on ice, wait until he has stopped
+    } else if (s.jump ? f > s.at + 8 : s.off && h.x === x) break; // the jump never happened, or a wall
+    x = h.x;
+  }
+  return h.onGround && b.status === 'running' ? 'stand' : 'other';
+}
+
+// Which surface a standing hero is on: a platform, or a stretch of floor between walls, gaps, spikes and springs.
+function surfaceOf(b) {
+  const h = b.hero;
+  if (h.ride) return `p${h.ride}`;
+  const fall = b.map.platforms.find(
+    (p) => p.kind === 'fall' && Math.abs(p.y - h.y) < 0.5 && h.x + TUNING.HERO_HALF_W > p.x && h.x - TUNING.HERO_HALF_W < p.x + p.w
+  );
+  if (fall) return `p${fall.id}`;
+  const ty = Math.round(h.y / TILE) - 1;
+  const stands = (tx) => '#i='.includes(platform.cell(b.map, tx, ty)) && !'#iS^w'.includes(platform.cell(b.map, tx, ty + 1));
+  let tx = Math.floor((h.x - TUNING.HERO_HALF_W + 0.01) / TILE);
+  if (!stands(tx)) tx = Math.floor((h.x + TUNING.HERO_HALF_W - 0.01) / TILE);
+  while (stands(tx - 1)) tx--;
+  return `${ty},${tx}`;
+}
 
 function search(level) {
   const first = create(level);
@@ -161,7 +212,7 @@ function search(level) {
     if (n === undefined) {
       n = nodes.length;
       byKey.set(key, n);
-      nodes.push({ b, launched, edges: [], x: b.hero.x, y: b.hero.y });
+      nodes.push({ b, launched, edges: [], x: b.hero.x, y: b.hero.y, surf: launched ? 'spring' : surfaceOf(b) });
       queue.push(n);
     }
     return n;
@@ -171,44 +222,33 @@ function search(level) {
     for (const g of hits) reached.add(g);
   };
 
-  // Runs one script from a copy of `from` and records where it ends.
+  // Runs one script from a copy of `from` and records where it ends. `before` are goals already touched on the way.
   function play(n, from, s, before) {
     const b = clone(from);
-    const h = b.hero;
     const hits = new Set(before);
-    let left = false;
-    let f = 0;
-    let to = null;
-    let x = null;
-    for (; f < MAX_FRAMES; f++) {
-      const early = f < s.t && !(s.off && left);
-      const dir = early ? s.a : s.c;
-      combat.stepBattle(b, keys(dir, s.jump && f === s.at, s.down && f === s.at), FRAME);
-      if (b.events.length || Math.abs(h.x - door.x) <= 24) note(b, hits);
-      // a fall into spikes or liquid leads nowhere here: a way out must not depend on getting hurt
-      if (b.events.some((e) => e.type === 'hazard' || e.type === 'respawn')) return void keep(hits);
-      if (b.events.some((e) => e.type === 'spring')) {
-        to = node(b, true);
-        break;
-      }
-      if (b.status !== 'running') break;
-      if (!h.onGround) left = true;
-      else if (left || (!s.jump && !s.off && f + 1 >= s.t)) {
-        if (h.surface !== 'ice' || Math.abs(h.vx) < 1) break; // on ice, wait until he has stopped
-      } else if (s.jump ? f > s.at + 8 : s.off && h.x === x) break; // the jump never happened, or a wall
-      x = h.x;
-    }
-    if (to === null && h.onGround && b.status === 'running') to = node(b, false);
+    const end = run(b, s, door.x, () => note(b, hits));
     keep(hits);
-    if (to !== null) nodes[n].edges.push({ to, hits });
+    // a fall into spikes or liquid leads nowhere here: a way out must not depend on getting hurt
+    const to = end === 'spring' ? node(b, true) : end === 'stand' ? node(b, false) : null;
+    if (to !== null) nodes[n].edges.push({ to, hits, script: s });
+    return to !== null && { to, hits, script: s };
   }
 
-  const nearMover = (b) => {
-    const h = b.hero;
-    return b.map.platforms.some(
-      (p) => p.kind === 'mover' && h.x > p.minX - 2.5 * TILE && h.x < p.maxX + p.w + 2.5 * TILE && p.y - h.y <= 2 * TILE && h.y - p.y <= 5 * TILE
+  // Walking off an end of a firm floor goes the same way from anywhere on it, so it is run once per floor and way.
+  const walkedOff = new Map();
+  function walkOff(n, s) {
+    const { b, surf } = nodes[n];
+    const key = `${surf},${s.a},${s.c}`;
+    if (!walkedOff.has(key)) walkedOff.set(key, play(n, b, s));
+    else if (walkedOff.get(key)) nodes[n].edges.push(walkedOff.get(key));
+  }
+
+  const movers = first.map.platforms.filter((p) => p.kind === 'mover');
+  // the movers a hero standing still could meet from here
+  const near = (h) =>
+    movers.filter(
+      (p) => h.x > p.minX - 2.5 * TILE && h.x < p.maxX + p.w + 2.5 * TILE && p.y - h.y <= 2 * TILE && h.y - p.y <= 5 * TILE
     );
-  };
 
   // Waits (keys up) and tries `scripts` from moments along the wait, until the platform has done its round.
   function wait(n, from, scripts, frames, done) {
@@ -230,10 +270,8 @@ function search(level) {
     if (done) nodes[n].edges.push({ to: node(clone(b), false), hits });
   }
 
-  const period = (b) => {
-    const movers = b.map.platforms.filter((p) => p.kind === 'mover');
-    return Math.ceil(Math.max(...movers.map((p) => (2 * (p.maxX - p.minX)) / TUNING.MOVER_SPEED / FRAME)));
-  };
+  // frames until all of these have been everywhere they go
+  const period = (list) => Math.ceil(Math.max(...list.map((p) => (2 * (p.maxX - p.minX)) / TUNING.MOVER_SPEED / FRAME)));
 
   // the start: fall to the ground first
   for (let i = 0; i < 120 && !first.hero.onGround; i++) combat.stepBattle(first, keys(0), FRAME);
@@ -264,18 +302,25 @@ function search(level) {
       if (!moving(ride)) for (const s of scripts) play(n, b, s);
       else wait(n, b, HOPS, MAX_FRAMES * 4, (c) => liftOf(c) && !moving(liftOf(c)));
     } else if (ride) {
-      wait(n, b, scripts, period(b));
+      for (const s of scripts) play(n, b, s);
+      // the others' rounds count too: an exit may wait for one of them
+      wait(n, b, RIDES, period(movers));
     } else {
       if (onFall(b)) scripts.push(IDLE, ...RUN_UPS);
-      for (const s of scripts) play(n, b, s);
+      const firm = !nodes[n].surf.startsWith('p');
+      for (const s of scripts) {
+        if (firm && s.off) walkOff(n, s);
+        else play(n, b, s);
+      }
       const spot = `${Math.floor(h.x / TILE)},${h.y}`;
-      if (!onFall(b) && nearMover(b) && !waited.has(spot)) {
+      const met = near(h);
+      if (!onFall(b) && met.length && !waited.has(spot)) {
         waited.add(spot);
-        wait(n, b, HOPS, period(b));
+        wait(n, b, HOPS, period(met));
       }
     }
   }
-  return { nodes, reached, goalList, start: first };
+  return { nodes, reached, goalList, start: first, doorX: door.x };
 }
 
 // Places from which some door or objective piece can no longer be reached.
@@ -307,8 +352,119 @@ function softlocks(found) {
   return [...stuck].map(([i, name]) => `softlock: from ${(nodes[i].x / TILE - 0.5).toFixed(1)},${(nodes[i].y / TILE).toFixed(1)} no way to ${name}`);
 }
 
-function check(level, opts = {}) {
+// ---------- take-off windows and the route ----------
+
+// Is script `s`, taken from x on the floor `from` stands on, a landing on `target`?
+function lands(found, from, surf, x, s, target) {
+  const b = clone(from);
+  const h = b.hero;
+  Object.assign(h, { x, vx: 0, groundedAt: b.time });
+  if (!platform.support(b.map, h, TUNING) || surfaceOf(b) !== surf) return false;
+  const end = run(b, s, found.doorX, () => {});
+  if (target === 'spring') return end === 'spring';
+  return end === 'stand' && surfaceOf(b) === target;
+}
+
+// The width in px (counted up to MIN_WINDOW) of the best stretch of take-off spots for the jump from one floor to
+// another, over the jump scripts the search saw make it.
+function takeOff(found, surf, target) {
+  const { nodes } = found;
+  const tries = [];
+  nodes.forEach((n) => {
+    if (n.surf !== surf) return;
+    for (const e of n.edges) if (e.script && e.script.jump && !e.script.down && nodes[e.to].surf === target) tries.push([n, e.script]);
+  });
+  let best = 0;
+  // grow outward from the spots the search jumped from
+  for (const [n, s] of tries) {
+    const ok = (x) => lands(found, n.b, surf, x, s, target);
+    if (!ok(n.x)) continue;
+    let lo = n.x;
+    let hi = n.x;
+    while (hi - lo + STEP < MIN_WINDOW && ok(lo - STEP)) lo -= STEP;
+    while (hi - lo + STEP < MIN_WINDOW && ok(hi + STEP)) hi += STEP;
+    best = Math.max(best, hi - lo + STEP);
+    if (best >= MIN_WINDOW) return best;
+  }
+  // none was wide: look along the whole floor, for each way of jumping
+  const xs = nodes.filter((n) => n.surf === surf).map((n) => n.x);
+  for (const [s, n] of new Map(tries.map(([n, s]) => [s, n]))) {
+    let width = 0;
+    for (let x = Math.min(...xs) - TILE; x <= Math.max(...xs) + TILE && width < MIN_WINDOW; x += STEP) {
+      width = lands(found, n.b, surf, x, s, target) ? width + STEP : 0;
+      best = Math.max(best, width);
+    }
+    if (best >= MIN_WINDOW) break;
+  }
+  return best;
+}
+
+// The play-through (objective, then door) with the fewest floor changes; null when there is none. With `comfy` it is
+// first the one with the fewest jumps that are not forgiving: a jump from a still floor to another one that works only
+// from a stretch under MIN_WINDOW px wide (jumps on and off movers and lifts, drops and springs are not measured).
+// Returns {changes, tight: those jumps, as 'x,y->x,y (width)'}.
+function route(found, comfy) {
+  const { nodes, goalList } = found;
+  const needed = goalList.map((_, i) => i).filter((i) => /^(button|lever|crystal)@/.test(goalList[i]));
+  const door = goalList.findIndex((name) => name.startsWith('door@'));
+  const full = (1 << needed.length) - 1;
+  const windows = new Map();
+  const at = (i) => `${(nodes[i].x / TILE - 0.5).toFixed(0)},${(nodes[i].y / TILE).toFixed(0)}`;
+  // the name of the jump if edge `e` of node `n` is a tight one
+  const tightJump = (n, e) => {
+    const [surf, target] = [nodes[n].surf, nodes[e.to].surf];
+    if (surf === target || !e.script || !e.script.jump || e.script.down || surf.startsWith('p') || target.startsWith('p')) return null;
+    const key = `${surf}>${target}`;
+    if (!windows.has(key)) windows.set(key, takeOff(found, surf, target));
+    return windows.get(key) < MIN_WINDOW ? `${at(n)}->${at(e.to)} (${Math.round(windows.get(key))}px)` : null;
+  };
+  const REFUSED = 10000; // one tight jump costs more than any number of floor changes
+  const best = new Map([['0,0', 0]]);
+  const queue = new Map([[0, [{ n: 0, mask: 0, tight: [] }]]]);
+  while (queue.size) {
+    const cost = Math.min(...queue.keys());
+    const layer = queue.get(cost);
+    if (!layer.length) {
+      queue.delete(cost);
+      continue;
+    }
+    const state = layer.pop();
+    const { n, mask } = state;
+    if (state.done) return { changes: cost % REFUSED, tight: state.tight };
+    if (best.get(`${n},${mask}`) < cost) continue;
+    for (const e of nodes[n].edges) {
+      const change = nodes[e.to].surf !== nodes[n].surf ? 1 : 0;
+      const jump = comfy ? tightJump(n, e) : null;
+      let m = mask;
+      needed.forEach((g, bit) => {
+        if (e.hits.has(g)) m |= 1 << bit;
+      });
+      const done = m === full && e.hits.has(door);
+      const next = cost + change + (jump ? REFUSED : 0);
+      const key = `${e.to},${m}`;
+      if (!done && best.get(key) <= next) continue;
+      if (!done) best.set(key, next);
+      if (!queue.has(next)) queue.set(next, []);
+      queue.get(next).push({ n: e.to, mask: m, done, tight: jump ? [...state.tight, jump] : state.tight });
+    }
+  }
+  return null;
+}
+
+// Everything check() says, plus the length of the shortest full play-through: `changes` with any jump, `comfy` with
+// only forgiving ones (null if there is no such way; `tight` then lists the tight jumps that cannot be avoided).
+function analyse(level) {
   const found = search(level);
+  const any = route(found, false);
+  const kind = route(found, true);
+  return Object.assign(verdict(found), {
+    changes: any && any.changes,
+    comfy: kind && !kind.tight.length ? kind.changes : null,
+    tight: kind ? kind.tight : [],
+  });
+}
+
+function verdict(found, opts = {}) {
   const missing = found.goalList.filter((_, i) => !found.reached.has(i));
   if (opts.softlock !== false) {
     const spots = softlocks(found);
@@ -318,8 +474,10 @@ function check(level, opts = {}) {
   return { ok: missing.length === 0, missing };
 }
 
-// check() for many levels at once, one worker thread per core; the results come back in the levels' order.
-function checkAll(levels) {
+const check = (level, opts) => verdict(search(level), opts);
+
+// analyse() for many levels at once, one worker thread per core; the results come back in the levels' order.
+function analyseAll(levels) {
   const out = new Array(levels.length);
   let next = 0;
   const work = async () => {
@@ -332,7 +490,9 @@ function checkAll(levels) {
       });
     }
   };
-  return Promise.all(Array.from({ length: os.availableParallelism() }, work)).then(() => out);
+  const cores = os.availableParallelism();
+  if (cores < 2) return Promise.resolve(levels.map(analyse)); // a worker would only add its start-up
+  return Promise.all(Array.from({ length: cores }, work)).then(() => out);
 }
 
 // The map as text with a ruler: rows are numbered by the height a hero stands at in them, counted from the bottom.
@@ -344,21 +504,29 @@ function render(level) {
   return [...head, ...rows.map((r, i) => `${String(rows.length - 1 - i).padStart(3)} ${r}`), ...head.slice().reverse()].join('\n');
 }
 
-module.exports = { check, checkAll, search, render };
+module.exports = { check, analyse, analyseAll, search, render, MIN_WINDOW };
 
-if (!isMainThread && workerData && workerData.reachLevel) parentPort.postMessage(check(workerData.reachLevel));
+if (!isMainThread && workerData && workerData.reachLevel) parentPort.postMessage(analyse(workerData.reachLevel));
 else if (require.main === module) {
   const { LEVELS15 } = require('../js/levels.js');
   const args = process.argv.slice(2);
   const show = args.includes('--show');
   const wanted = args.filter((a) => !a.startsWith('--')).map(Number);
+  const unknown = args.filter((a) => a !== '--show' && !LEVELS15.some((l) => l.index === Number(a)));
+  if (unknown.length) {
+    console.error(`reach: no level ${unknown.join(', ')} (levels are 1-${LEVELS15.length}; the only option is --show)`);
+    process.exit(2);
+  }
   let failed = false;
   for (const level of LEVELS15.filter((l) => !wanted.length || wanted.includes(l.index))) {
     const t = Date.now();
-    const out = check(level);
-    failed = failed || !out.ok;
+    const out = analyse(level);
+    failed = failed || !out.ok || out.comfy === null;
     const size = `${level.map[0].length}x${level.map.length}`;
-    console.log(`${level.index}. ${level.name} (${level.objective}, ${size}) ${out.ok ? 'ok' : 'FAIL'} ${Date.now() - t} ms`);
+    const verdictText = out.ok && out.comfy !== null ? 'ok' : 'FAIL';
+    const length = `route ${out.comfy} floor changes (${out.changes} if tight jumps are allowed)`;
+    console.log(`${level.index}. ${level.name} (${level.objective}, ${size}) ${verdictText}, ${length}, ${Date.now() - t} ms`);
+    if (out.comfy === null) console.log(`   no forgiving way through; tight: ${out.tight.join('; ')}`);
     if (show) console.log(render(level));
     for (const m of out.missing) console.log(`   ${m}`);
   }
