@@ -91,6 +91,7 @@
 
   function touchObject(b, o, T) {
     const h = b.hero;
+    if (Math.abs(h.x - o.x) > TILE) return; // nothing is touched from further than this (and a map has many objects)
     if (o.kind === 'coin' && !o.used && touches(h, o, 12, 48, T)) {
       o.used = true;
       b.coinsPicked += 1;
