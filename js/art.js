@@ -590,6 +590,7 @@
     }
     for (const e of b.enemies) if (e.state !== 'dead') drawEnemy(ctx, b, e, t);
     drawHero(ctx, b, t, skin === undefined ? null : skin);
+    hazardArt.drawSlowed(ctx, b, t, GROUND_Y);
     for (const p of b.projectiles) drawProjectile(ctx, p, t);
     if (!b.map) hazardArt.drawHazards(ctx, b, t, GROUND_Y, paletteOf(b.world), 'over');
     for (const f of fx.list) drawFx(ctx, f, t);

@@ -17,6 +17,7 @@
     BOSS_REST_JITTER: 0.5, // added to a boss's cooldown between two attacks, at random
     BOSS_HOP_TIME: 0.6,
     BOSS_HOP_PEAK: 90,
+    BOSS_FALL_SPEED: 900,
   };
   Object.assign(TUNING, moves.TUNING);
 
@@ -46,6 +47,8 @@
   // One of the moves that fit the distance and the phase; mostly not the one just used. Null: get closer first.
   function choose(b, e, def, api) {
     const dist = Math.abs(b.hero.x - e.x);
+    // one who settles waits until everything he sent out is gone (no laser over rolling saws, no drop among webs)
+    if (def.settle && b.hazards.some((z) => z.owner === e.id)) return null;
     let open = def.moves.filter((m) => {
       const type = moves.TYPES[m.type];
       return (m.minPhase || 1) <= e.phase && !(dist < m.near) && !(dist > m.far) && (!type.can || type.can(b, e, m, api));
@@ -125,12 +128,21 @@
 
   function finish(b, e, def, api) {
     if (moveOf(def, e.act.move).fly) e.hopAt = 0; // after a swoop or a fire run it soars straight back to the hero
-    e.y = e.act.ty || 0; // a leap onto a platform stays up there
+    // a leap onto a platform stays up there, and so does a jumper who attacked from one
+    if (e.act.ty !== undefined) e.y = e.act.ty;
+    else if (def.movement.style !== 'hop') e.y = 0;
     Object.assign(e, { state: 'idle', attack: null, act: null, hidden: false });
     e.cd = def.cooldown + api.rand(b) * TUNING.BOSS_REST_JITTER;
   }
 
+  // A boss with nothing under him (cut short in mid-air, or knocked over the edge of a platform) falls.
+  function fall(b, e, dt, api) {
+    if (e.act || e.hop || e.y <= 0 || api.platform.standsOn(b.arena, e.x, e.y, api.TUNING.HERO_HALF_W)) return;
+    e.y = Math.max(0, e.y - TUNING.BOSS_FALL_SPEED * dt);
+  }
+
   function update(b, e, dt, api) {
+    fall(b, e, dt, api);
     if (b.time < e.roarUntil) return;
     const def = list.byId(e.type);
     if (e.state === 'idle') {
@@ -153,7 +165,7 @@
 
   // The boss just entered a new phase: the attack in progress stops, and the arena is swept clean of marks and shadows.
   function onPhase(b, e) {
-    Object.assign(e, { state: 'idle', attack: null, act: null, hidden: false, hop: null, y: 0 });
+    Object.assign(e, { state: 'idle', attack: null, act: null, hidden: false, hop: null }); // if in the air, he falls
     e.cd = TUNING.BOSS_ROAR_TIME + 0.5; // a breath after the roar
     b.hazards = [];
     for (const d of b.enemies) if (d.decoy) d.state = 'dead';

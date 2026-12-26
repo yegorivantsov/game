@@ -3,7 +3,8 @@
 // body: half width and height of the hit box. tint: the hue its sprite is mixed with ({color, k}) or null.
 // hp: multiplier on a boss's base health; damage: its base hit (each move multiplies it); cooldown: rest between attacks.
 // movement.style: 'walk' | 'rooted' | 'fly' | 'blink' | 'hop'. arena: up to 3 one-way platforms {x, y (top), w}.
-// spawnX: where a boss who does not come in from the far end stands.
+// spawnX: where a boss who does not come in from the far end stands. settle: he starts a move only when nothing of
+// his last one is left.
 // moves: {id, type (boss_moves.js), windup (s of warning), near / far (only within that distance), extra (not one of
 // the two signature attacks), minPhase, ...the type's numbers}.
 (function (root) {
@@ -36,7 +37,7 @@
       cooldown: 1.3,
       movement: { style: 'walk', speed: 120, stand: 190 },
       moves: [
-        { id: 'jawLunge', type: 'rush', windup: 0.9, far: 600, kind: 'lunge', speed: 560, dist: 420, hitH: 62, mult: 1.6 },
+        { id: 'jawLunge', type: 'rush', windup: 0.9, far: 600, kind: 'lunge', speed: 560, dist: 420, hitH: 62, hitW: 110, mult: 1.6 },
         { id: 'diveBurst', type: 'jump', mode: 'burrow', windup: 1.6, kind: 'bubbles', track: 0.6, w: 170, h: 200, mult: 1.5, recover: 1.1 },
       ],
     },
@@ -99,11 +100,12 @@
       body: { hw: 60, h: 80 },
       tint: hue('#3ae0f0', 0.2),
       hp: 0.72,
-      damage: 4,
+      damage: 4.5,
       cooldown: 1.2,
+      settle: true,
       movement: { style: 'hop', speed: 0, stand: 220, every: 2.2, leap: 240 },
       moves: [
-        { id: 'ceilingDrop', type: 'jump', mode: 'drop', windup: 1.6, kind: 'drop', track: 0.7, w: 170, h: 120, mult: 1.5 },
+        { id: 'ceilingDrop', type: 'jump', mode: 'drop', windup: 2.2, kind: 'drop', track: 0.7, w: 170, h: 120, mult: 1.5 },
         { id: 'webShot', type: 'roll', windup: 0.9, kind: 'web', count: 2, more: 1, gap: 0.9, speed: 300, w: 44, h: 44, mult: 0.8, effect: 'slow' },
       ],
     },
@@ -141,8 +143,8 @@
       name: 'Temple Ape',
       body: { hw: 60, h: 120 },
       tint: hue('#c87a2a', 0.2),
-      hp: 0.62,
-      damage: 3.8,
+      hp: 0.6,
+      damage: 3.2,
       cooldown: 1.2,
       movement: { style: 'hop', speed: 0, stand: 180, every: 2.6, leap: 280 },
       arena: [
@@ -151,7 +153,7 @@
       ],
       moves: [
         { id: 'greatLeap', type: 'jump', mode: 'leap', windup: 1.4, kind: 'leap', track: 0.5, arc: 260, w: 240, h: 90, mult: 1.5 },
-        { id: 'boulderRoll', type: 'roll', windup: 1.0, kind: 'boulder', count: 2, more: 1, gap: 1, speed: 280, w: 60, h: 60, mult: 1.2 },
+        { id: 'boulderRoll', type: 'roll', windup: 1.0, kind: 'boulder', count: 2, more: 1, gap: 1, speed: 300, w: 60, h: 50, mult: 1.2 },
       ],
     },
     {
@@ -180,7 +182,7 @@
       movement: { style: 'fly', speed: 160, stand: 130, every: 9, flight: 1.1, peak: 230 },
       moves: [
         { id: 'fireSweep', type: 'sweep', windup: 1.6, kind: 'fire', fly: 220, step: 0.08, life: 0.6, h: 90, gapAt: 190, gapW: 280, mult: 1.3 },
-        { id: 'wingGust', type: 'roll', windup: 1.0, kind: 'gust', count: 1, speed: 480, w: 70, h: 90, mult: 0.8, effect: 'push' },
+        { id: 'wingGust', type: 'roll', windup: 1.0, kind: 'gust', count: 1, speed: 480, w: 70, h: 80, mult: 0.8, effect: 'push' },
       ],
     },
     {
@@ -189,8 +191,9 @@
       body: { hw: 75, h: 175 },
       tint: hue('#c8903a', 0.2),
       hp: 0.9,
-      damage: 5,
+      damage: 5.4,
       cooldown: 1.3,
+      settle: true,
       movement: { style: 'walk', speed: 70, stand: 260 },
       moves: [
         { id: 'sawGears', type: 'roll', windup: 1.1, kind: 'saw', count: 2, more: 1, gap: 1, speed: 340, w: 60, h: 56, mult: 1.2 },
@@ -203,12 +206,12 @@
       body: { hw: 50, h: 165 },
       tint: hue('#2aa84a', 0.2),
       hp: 0.9,
-      damage: 3.85,
+      damage: 4.2,
       cooldown: 1.3,
       spawnX: 1250,
       movement: { style: 'rooted', speed: 0 },
       moves: [
-        { id: 'vineMarch', type: 'march', windup: 1.0, kind: 'vine', step: 95, stagger: 0.14, life: 0.35, w: 60, h: 60, both: true, mult: 1.2 },
+        { id: 'vineMarch', type: 'march', windup: 1.0, kind: 'vine', step: 95, stagger: 0.14, life: 0.18, w: 60, h: 46, both: true, mult: 1.2 },
         {
           id: 'seedPods',
           type: 'spots',
@@ -231,12 +234,12 @@
       body: { hw: 75, h: 100 },
       tint: hue('#c83a1a', 0.2),
       hp: 0.9,
-      damage: 4.1,
+      damage: 4.4,
       cooldown: 1.2,
       movement: { style: 'walk', speed: 170, stand: 220 },
       moves: [
         { id: 'fireFan', type: 'spots', windup: 1.0, kind: 'fireball', from: 'boss', at: [0, -240, 240], more: [-480, 480], w: 90, h: 80, mult: 1.1 },
-        { id: 'doubleCharge', type: 'rush', windup: 1.0, far: 700, kind: 'charge', speed: 560, dist: 480, hitH: 80, mult: 1.3, repeats: 2, again: 0.9 },
+        { id: 'doubleCharge', type: 'rush', windup: 1.0, far: 700, kind: 'charge', speed: 560, dist: 480, hitH: 60, hitW: 100, mult: 1.3, repeats: 2, again: 0.9 },
       ],
     },
     {

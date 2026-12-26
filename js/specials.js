@@ -124,7 +124,8 @@
       const T = api.TUNING;
       const h = b.hero;
       for (const e of b.enemies) {
-        const grounded = b.map ? api.platform.sameLevel(b, e) : e.y <= T.QUAKE_MAX_Y;
+        // in an arena: on the floor or on a platform (the quake runs through both), never in mid-air
+        const grounded = b.map ? api.platform.sameLevel(b, e) : e.y <= T.QUAKE_MAX_Y || api.platform.standsOn(b.arena, e.x, e.y, T.HERO_HALF_W);
         if (api.alive(e) && grounded && Math.abs(e.x - h.x) <= T.QUAKE_RADIUS) {
           api.hitEnemy(b, e, T.QUAKE_MULT, T.QUAKE_KNOCKBACK, e.x >= h.x ? 1 : -1);
         }

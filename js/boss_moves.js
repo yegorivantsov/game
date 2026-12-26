@@ -63,6 +63,7 @@
       const W = api.TUNING.ARENA_W;
       const ahead = dirTo(e.x, b.hero.x);
       const dirs = m.both && e.phase >= 3 ? [ahead, -ahead] : [ahead];
+      Object.assign(e.act, { y0: e.y, ty: 0 }); // one who is up on a platform climbs down during the warning
       const count = m.count + (e.phase >= 2 ? m.more || 0 : 0);
       for (let i = 0; i < count; i++) {
         for (const d of dirs) {
@@ -82,6 +83,10 @@
       }
       return (count - 1) * (m.gap || 0) + 0.5;
     },
+    tick(b, e, m, api, t) {
+      const a = e.act;
+      e.y = a.y0 * Math.max(0, 1 - t / (a.windup * 0.6));
+    },
   };
 
   // ---------- slam: the club comes down and a wave runs out both ways ----------
@@ -100,12 +105,16 @@
 
   // ---------- rush: the boss's own body runs along the marked lane (lunge, swoop, charge) ----------
 
+  const MIN_LANE_TIME = 0.25; // a lane stays dangerous this long even when the wall leaves the boss no room to run
+
+  // The box that strikes is the boss's front (m.hitW wide: jaws, heads) or his whole width.
   function lane(b, e, m, api) {
     const a = e.act;
     const hw = api.body(e.type).hw;
-    const life = Math.abs(a.to - a.from) / m.speed;
-    const vx = dirTo(a.from, a.to) * m.speed;
-    add(b, e, { kind: m.kind, x: a.from - hw, w: 2 * hw, h: m.hitH, delay: a.windup, life, vx, damage: e.damage * m.mult, dodge: 'jump' });
+    const life = Math.max(MIN_LANE_TIME, Math.abs(a.to - a.from) / m.speed);
+    const w = m.hitW || 2 * hw;
+    const x = a.dir > 0 ? a.from + hw - w : a.from - hw;
+    add(b, e, { kind: m.kind, x, w, h: m.hitH, delay: a.windup, life, vx: a.dir * m.speed, damage: e.damage * m.mult, dodge: 'jump' });
     return life + 0.5;
   }
 
@@ -113,17 +122,16 @@
     const hw = api.body(e.type).hw;
     const W = api.TUNING.ARENA_W;
     const a = e.act;
+    a.dir = dirTo(e.x, b.hero.x); // toward the hero, even when the wall stops the run short
     if (m.fly) {
-      // a swoop crosses the whole arena, from the boss's side to the other
       // a swoop comes from far off on the boss's side of the hero and pulls up a little way past him
-      const d = dirTo(e.x, b.hero.x);
-      a.from = api.clamp(b.hero.x - d * m.run, hw, W - hw);
-      a.to = api.clamp(b.hero.x + d * m.past, hw, W - hw);
+      a.from = api.clamp(b.hero.x - a.dir * m.run, hw, W - hw);
+      a.to = api.clamp(b.hero.x + a.dir * m.past, hw, W - hw);
     } else {
       a.from = e.x;
-      a.to = api.clamp(e.x + dirTo(e.x, b.hero.x) * Math.max(m.dist, Math.abs(b.hero.x - e.x) + 200), hw, W - hw);
+      a.to = api.clamp(e.x + a.dir * Math.max(m.dist, Math.abs(b.hero.x - e.x) + 200), hw, W - hw);
     }
-    e.facing = dirTo(a.from, a.to);
+    e.facing = a.dir;
   }
 
   const rush = {
@@ -144,7 +152,7 @@
         return;
       }
       const run = Math.min(Math.abs(a.to - a.from), m.speed * (t - a.windup));
-      e.x = a.from + dirTo(a.from, a.to) * run;
+      e.x = a.from + a.dir * run;
       e.y = 0;
       if (a.left > 1 && t >= a.windup + a.duration - 0.1) {
         // and back again, with a warning of its own
@@ -180,7 +188,7 @@
         boom: true,
         dodge: 'move',
       });
-      Object.assign(e.act, { x0: e.x, y0: e.y, tx, ty: high, box: z.id });
+      Object.assign(e.act, { x0: e.x, y0: e.y, tx, level: high, ty: high, box: z.id });
       return m.recover || 0.9;
     },
     tick(b, e, m, api, t) {
@@ -196,6 +204,10 @@
       const z = b.hazards.find((h) => h.id === a.box);
       if (z) a.tx = api.clamp(z.x + z.w / 2, hw, api.TUNING.ARENA_W - hw);
       if (m.mode === 'leap') {
+        // while he follows the hero, the mark takes the floor the hero stands on; it is never left hanging in the air
+        if (t < m.track && b.hero.onGround) a.level = b.hero.y;
+        a.ty = api.platform.standsOn(b.arena, a.tx, a.level, api.TUNING.HERO_HALF_W) ? a.level : 0;
+        if (z) z.y = a.ty;
         const k = api.clamp((t / T - 0.4) / 0.6, 0, 1); // crouch first
         e.x = a.x0 + (a.tx - a.x0) * k;
         e.y = a.y0 + (a.ty - a.y0) * k + m.arc * 4 * k * (1 - k);
@@ -326,7 +338,7 @@
       let longest = 0;
       for (const d of dirs) {
         for (let i = 0; i < 14; i++) {
-          const cx = e.x + d * (api.body(e.type).hw + 20 + i * m.step);
+          const cx = e.x + d * (10 + i * m.step); // from under her own roots: no safe spot inside her
           if (cx < -m.w / 2 || cx > W + m.w / 2) break; // the last one comes up right at the wall
           add(b, e, { kind: m.kind, cx, w: m.w, h: m.h, delay: m.windup + i * m.stagger, life: m.life, damage: e.damage * m.mult, dodge: 'jump' });
           longest = Math.max(longest, i);

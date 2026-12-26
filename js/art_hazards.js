@@ -260,6 +260,37 @@
     }
   }
 
-  SH.artHazards = { drawHazards };
+  // A webbed or inked hero wears strands of it and says so, for as long as it slows him.
+  function drawSlowed(ctx, b, t, ground) {
+    const h = b.hero;
+    if (!(b.time < h.slowUntil)) return;
+    const feet = ground - h.y;
+    ctx.fillStyle = 'rgba(190,215,255,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(h.x, feet - 36, 30, 42, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245,248,255,0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const y = feet - 8 - i * 18;
+      ctx.moveTo(h.x - 28, y - 8);
+      ctx.quadraticCurveTo(h.x, y + 10, h.x + 28, y - 12 + Math.sin(t * 5 + i) * 3);
+    }
+    ctx.moveTo(h.x - 20, feet);
+    ctx.lineTo(h.x + 6, feet - 72);
+    ctx.moveTo(h.x + 22, feet);
+    ctx.lineTo(h.x - 4, feet - 72);
+    ctx.stroke();
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = INK;
+    ctx.strokeText('SLOWED', h.x, feet - 96);
+    ctx.fillStyle = '#e8f0ff';
+    ctx.fillText('SLOWED', h.x, feet - 96);
+  }
+
+  SH.artHazards = { drawHazards, drawSlowed };
   if (typeof module !== 'undefined') module.exports = SH.artHazards;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

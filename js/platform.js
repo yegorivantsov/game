@@ -403,6 +403,10 @@
   // Does the hero's box overlap an enemy of this height, vertically?
   const overlaps = (h, e, height, T) => h.y < e.y + height && h.y + T.HERO_H > e.y;
 
+  // Is there a platform of `space` (a boss arena, or null) under a body at (x, y)? `margin`: how far past its edge counts.
+  const standsOn = (space, x, y, margin) =>
+    !!space && space.platforms.some((p) => Math.abs(p.y - y) < 1 && x >= p.x - margin && x <= p.x + p.w + margin);
+
   SH.platform = {
     TILE,
     TUNING,
@@ -424,6 +428,7 @@
     stepBeside,
     sameLevel,
     overlaps,
+    standsOn,
   };
   if (typeof module !== 'undefined') module.exports = SH.platform;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
