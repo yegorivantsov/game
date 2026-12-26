@@ -47,7 +47,7 @@ World coordinates as in combat: x to the right, y = height above the map's botto
 | `~` | falling platform: shakes 0.6 s after being stood on, falls, returns after 3 s |
 | `-` | moving platform, horizontal (a run of `-` is one platform; its track is the run of `_` next to it) |
 | `_` | track of a moving platform (air) |
-| `E` / `:` | lift car / its vertical shaft; moves while the hero stands on it, returns when empty |
+| `E` / `:` | lift car / its vertical shaft; carries a hero who boards it to the other end; empty, it goes to the end nearer in height to the hero |
 | `i` | ice (solid, slippery) |
 | `S` | spring: launches the hero about 5 tiles up |
 | `^` | spikes (hazard) |

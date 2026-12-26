@@ -336,17 +336,28 @@ test('a moving platform runs along its track and carries the hero', () => {
 });
 
 test('a moving platform that carries the hero into a wall leaves him outside the wall', () => {
-  const b = level(['..........B', '.H....#....', '.--____....', '..........D', '###########']);
-  const wall = 6 * T;
+  const b = level(['..........B', '.H...#.....', '.--____....', '..........D', '###########']);
+  const wall = 5 * T;
+  let furthest = 0;
   for (let i = 0; i < 900; i++) {
     step(b);
-    if (b.hero.y >= 3 * T) assert.ok(b.hero.x + TUNING.HERO_HALF_W <= wall + 1e-6, `inside the wall: ${b.hero.x}`);
+    if (b.hero.y < 3 * T) break; // the platform slid out from under him
+    furthest = Math.max(furthest, b.hero.x + TUNING.HERO_HALF_W);
+    assert.ok(b.hero.x + TUNING.HERO_HALF_W <= wall + 1e-6, `inside the wall: ${b.hero.x}`);
   }
+  assert.ok(Math.abs(furthest - wall) < 1e-6, `never reached the wall: ${furthest}`);
 });
 
 const LIFT = ['.........B', '.H........', '#EE#......', '.::.......', '.::.......', '.::....D..', '##########'];
 
-test('a lift moves down while stood on, waits at the bottom and returns when empty', () => {
+// From the floor beside the car at the bottom (64), jumps onto its surface (128) and stands there.
+function hopOn(b) {
+  step(b, { left: true, jump: true });
+  until(b, (s) => s.hero.x <= 2 * T, LEFT);
+  until(b, (s) => s.hero.onGround);
+}
+
+test('a lift carries the hero down, waits there for him, and carries him up again', () => {
   const b = level(LIFT);
   const p = plat(b, 'lift');
   assert.equal(b.hero.y, 5 * T);
@@ -354,12 +365,48 @@ test('a lift moves down while stood on, waits at the bottom and returns when emp
   assert.ok(Math.abs(p.y - (5 * T - 0.5 * TUNING.LIFT_SPEED)) < 3);
   assert.equal(b.hero.y, p.y);
   run(b, 3);
-  assert.equal(p.y, 2 * T);
-  assert.equal(b.hero.y, 2 * T);
+  assert.deepEqual([p.y, b.hero.y], [2 * T, 2 * T], 'arrives and stays while he stays on it');
   until(b, (s) => s.hero.y === T, RIGHT);
+  run(b, 2);
+  assert.equal(p.y, 2 * T, 'the empty car waits at the end nearer to him');
+  hopOn(b);
+  assert.equal(b.hero.ride, p.id); // aboard again, and already on the way up
   run(b, 3);
+  assert.deepEqual([p.y, b.hero.y], [5 * T, 5 * T]);
+});
+
+test('an empty lift comes to the end nearer in height to the hero', () => {
+  const b = level(LIFT);
+  const p = plat(b, 'lift');
+  run(b, 3);
+  until(b, (s) => s.hero.y === T, RIGHT);
+  assert.equal(p.y, 2 * T);
+  Object.assign(b.hero, { x: 3 * T + 30, y: 5 * T }); // standing on the ledge at the top
+  run(b, 2);
+  assert.equal(b.hero.y, 5 * T);
   assert.equal(p.y, 5 * T);
-  assert.equal(b.hero.y, T);
+});
+
+test('jumping on a riding lift holds it, then it goes on the same way', () => {
+  const b = level(LIFT);
+  const p = plat(b, 'lift');
+  run(b, 1);
+  step(b, { jump: true });
+  const held = p.y;
+  run(b, 0.2);
+  assert.equal(p.y, held);
+  run(b, 3);
+  assert.deepEqual([p.y, b.hero.y], [2 * T, 2 * T]);
+});
+
+test('a hop on a lift that has arrived sends it back, so a walled-in car cannot trap the hero', () => {
+  const b = level(['....B', '.H...', '#EE#.', '#::#.', '#::#D', '####.']);
+  const p = plat(b, 'lift');
+  run(b, 3);
+  assert.deepEqual([p.y, b.hero.y], [2 * T, 2 * T]);
+  step(b, { jump: true });
+  run(b, 3);
+  assert.deepEqual([p.y, b.hero.y], [4 * T, 4 * T]);
 });
 
 test('a lift does not move under a hero who also stands on the ledge beside it', () => {
@@ -375,6 +422,9 @@ test('a rising lift never crushes the hero into a ceiling', () => {
   run(b, 3);
   assert.ok(b.hero.y > 2 * T, 'it did rise');
   assert.ok(b.hero.y + TUNING.HERO_H <= 4 * T + 1e-6);
+  step(b, { jump: true }); // bumps his head, lands, and the car takes him back
+  run(b, 2);
+  assert.equal(b.hero.y, 2 * T);
 });
 
 // ---------- ice and spring ----------
@@ -607,7 +657,22 @@ test('walls and spikes end a patrol', () => {
   const b = level(['H.........B', '=..........', '...........', '.#..m..^..D', '###########']);
   const e = b.enemies[0];
   const { min, max } = track(b, e, 12);
-  assert.ok(min >= 2 * T && max <= 7 * T, `${min}..${max}`);
+  const hw = TUNING.ENEMY_BODY.goblin.hw;
+  assert.ok(min >= 2 * T + hw && min < 2 * T + hw + 2 && max <= 7 * T - hw && max > 7 * T - hw - 2, `${min}..${max}`);
+});
+
+test('a walker with hardly any room to walk stands still', () => {
+  const b = level(['H.........B', '=..........', '...........', '....m.....D', '....=......', '###########']);
+  const e = b.enemies[0];
+  const start = [e.x, e.facing];
+  for (let i = 0; i < 180; i++) {
+    step(b);
+    assert.deepEqual([e.x, e.facing], start);
+  }
+});
+
+test('a walker with no ground below it is a broken map', () => {
+  assert.throws(() => level(['H..B.mD', '####...']), /ground/);
 });
 
 // A mushroom 1 and 2 tiles above the hero.
@@ -758,7 +823,57 @@ test('shadow step never puts the hero inside a wall or over a drop', () => {
   const [f] = dummies(edge);
   f.x = 5 * T - TUNING.ENEMY_BODY.goblin.hw;
   step(edge, { special: true });
-  assert.ok(edge.hero.x < f.x, 'not over the drop behind the enemy');
+  assert.ok(f.hp < f.maxHp);
+  assert.ok(edge.hero.x > centre(3) && edge.hero.x < f.x, `beside it, not over the drop: ${edge.hero.x}`);
+});
+
+test('shadow step does not go through walls into a sealed room', () => {
+  const b = level(['...........B', '...#####....', '...#...#....', '.H.#.m.#...D', '############'], { heroId: 'rix' });
+  const [e] = dummies(b);
+  step(b, { special: true });
+  assert.equal(e.hp, e.maxHp, 'no blow from afar');
+  assert.equal(b.hero.x, 3 * T - TUNING.HERO_HALF_W, 'a dash up to the wall instead');
+});
+
+test('shadow step picks a farther enemy when the nearest cannot be reached', () => {
+  const b = level(['.............B', '.#####........', '.#...#........', '.#.m.#H..m...D', '##############'], {
+    heroId: 'rix',
+  });
+  const [sealed, open] = dummies(b);
+  step(b, { special: true });
+  assert.equal(sealed.hp, sealed.maxHp);
+  assert.ok(open.hp < open.maxHp);
+});
+
+test('shadow step rejects a spot over spikes and takes the other side', () => {
+  const b = level(['.........B', '.H..m^...D', '##########'], { heroId: 'rix' });
+  const [e] = dummies(b);
+  const ev = step(b, { special: true });
+  assert.ok(e.hp < e.maxHp);
+  assert.ok(b.hero.x < e.x && b.hero.x > centre(1));
+  ev.push(...run(b, 1));
+  assert.equal(count(ev, 'hazard'), 0);
+});
+
+test('shadow step does not drop the hero into liquid beside a bat', () => {
+  const b = level(['........B', '.H..b...D', '#####w###'], { heroId: 'rix' });
+  const [e] = dummies(b);
+  e.x = 5 * T - 10; // the spot behind it is over the water
+  const ev = step(b, { special: true });
+  assert.ok(e.hp < e.maxHp);
+  assert.ok(b.hero.x < e.x && b.hero.x > centre(1));
+  ev.push(...run(b, 1));
+  assert.equal(count(ev, 'hazard'), 0);
+});
+
+test('with no safe spot shadow step strikes nothing and its dash stops short of the spikes', () => {
+  const b = level(['.........B', '.H.^m^...D', '##########'], { heroId: 'rix' });
+  const [e] = dummies(b);
+  const ev = step(b, { special: true });
+  assert.equal(e.hp, e.maxHp);
+  assert.ok(b.hero.x > centre(1) + 60 && b.hero.x < 3 * T, `${b.hero.x}`);
+  ev.push(...run(b, 1));
+  assert.equal(count(ev, 'hazard'), 0);
 });
 
 test('shadow step with nobody to strike stops at a wall', () => {
@@ -787,7 +902,7 @@ test('a long random play never leaves the hero inside a wall or outside the map'
     '.EE....S.....#......',
     '.::..####...==......',
     '.::........#.....b..',
-    '.H:...m..i.#..r....D',
+    '.H:...m..i.#.r.....D',
     '####iii###^^##ww#..#',
   ].map((r, i) => (i === 1 ? r.replace('C', '.') : r));
   const b = level(rows, { heroId: 'rix' });

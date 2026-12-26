@@ -16,7 +16,7 @@
   }
 
   function patrol(e, speed, dt) {
-    if (e.maxX - e.minX < 1) return;
+    if (e.maxX - e.minX < platform.TILE / 2) return; // hardly any room: stand, don't jitter
     if (e.x >= e.maxX - 0.01) e.dir = -1;
     else if (e.x <= e.minX + 0.01) e.dir = 1;
     e.facing = e.dir;

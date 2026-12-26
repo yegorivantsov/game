@@ -74,28 +74,28 @@
     },
     // Blink behind the nearest living enemy in range (facing it) and strike it once; with none, a plain dash forward.
     // Either way the hero is invulnerable for SHADOW_STEP_INVULN. The 'special' event carries fromX for the art.
+    // On a level only an enemy with a safe spot beside it, no wall on the way, can be struck.
     shadowStep(b, api) {
       const T = api.TUNING;
       const h = b.hero;
       const lo = T.HERO_HALF_W;
       const hi = api.width(b) - T.HERO_HALF_W;
-      let target = null;
-      for (const e of b.enemies) {
-        const d = Math.abs(e.x - h.x);
-        if (!api.alive(e) || !api.platform.sameLevel(b, e)) continue;
-        if (d <= T.SHADOW_STEP_RANGE && (!target || d < Math.abs(target.x - h.x))) target = e;
-      }
+      const dist = (e) => Math.abs(e.x - h.x);
+      const inRange = b.enemies.filter((e) => api.alive(e) && api.platform.sameLevel(b, e) && dist(e) <= T.SHADOW_STEP_RANGE);
+      inRange.sort((p, q) => dist(p) - dist(q));
+      // the spot behind the enemy, then the one on this side of it
+      const spots = (e) => {
+        const off = (e.x >= h.x ? 1 : -1) * (api.body(e.type).hw + T.HERO_HALF_W + T.SHADOW_STEP_GAP);
+        return [e.x + off, e.x - off];
+      };
       const fromX = h.x;
+      const target = b.map
+        ? inRange.find((e) => api.platform.stepBeside(b, e, spots(e), !!api.enemyDef(e.type).flying, T))
+        : inRange[0];
       if (target) {
-        const dir = target.x >= h.x ? 1 : -1;
-        const off = api.body(target.type).hw + T.HERO_HALF_W + T.SHADOW_STEP_GAP;
-        if (b.map) {
-          const spots = [target.x + dir * off, target.x - dir * off];
-          api.platform.stepBeside(b, target, spots, !!api.enemyDef(target.type).flying, T);
-        } else {
-          let toX = target.x + dir * off;
-          if (toX < lo || toX > hi) toX = target.x - dir * off; // a wall behind it: land on this side instead
-          h.x = api.clamp(toX, lo, hi);
+        if (!b.map) {
+          const [behind, before] = spots(target);
+          h.x = api.clamp(behind < lo || behind > hi ? before : behind, lo, hi); // a wall behind it: this side
         }
         h.facing = target.x >= h.x ? 1 : -1;
         api.hitEnemy(b, target, T.SHADOW_STEP_MULT, T.KNOCKBACK, h.facing);

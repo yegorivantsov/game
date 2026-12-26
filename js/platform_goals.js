@@ -4,7 +4,7 @@
 (function (root) {
   const SH = (root.SH = root.SH || {});
   const platform = typeof require !== 'undefined' ? require('./platform.js') : SH.platform;
-  const { TILE, TUNING, parse, cell, solid, support, settle, airborne, resetPlatform } = platform;
+  const { TILE, TUNING, parse, cell, solid, support, settle, airborne, resetPlatform, onHazard } = platform;
 
   const tileOf = (v) => Math.floor(v / TILE);
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -53,18 +53,6 @@
     if (!o || Math.abs(p.x - o.x) > 24 + radius || p.y < o.y - radius || p.y > o.y + TILE + radius) return false;
     pull(b, o);
     return true;
-  }
-
-  function onHazard(space, h, T) {
-    if (h.y < -TILE) return true; // out of the bottom of the map
-    for (let tx = tileOf(h.x - TUNING.HAZARD_HALF_W); tx <= tileOf(h.x + TUNING.HAZARD_HALF_W); tx++) {
-      for (let ty = tileOf(h.y); ty <= tileOf(h.y + T.HERO_H); ty++) {
-        const c = cell(space, tx, ty);
-        const top = c === '^' ? TUNING.SPIKE_H : c === 'w' ? TUNING.LIQUID_H : 0;
-        if (top && h.y < ty * TILE + top && h.y + T.HERO_H > ty * TILE) return true;
-      }
-    }
-    return false;
   }
 
   // Back to the checkpoint. Projectiles are cleared, enemies go home (the dead stay dead) and platforms reset;
@@ -155,10 +143,7 @@
     const col = tileOf(e.x);
     let ty = tileOf(e.y);
     while (ty > 0 && !stands(col, ty - 1)) ty--;
-    if (!stands(col, ty - 1)) {
-      e.minX = e.maxX = e.x;
-      return;
-    }
+    if (!stands(col, ty - 1)) fail(`a walking enemy at column ${col} has no ground below it`);
     e.y = ty * TILE;
     const free = (tx) => {
       if (tx < 0 || tx >= map.cols || !stands(tx, ty - 1) || '^w'.includes(cell(map, tx, ty))) return false;

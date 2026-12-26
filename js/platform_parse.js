@@ -52,7 +52,8 @@
         while (shaftAt(ty - down - 1)) down++;
         while (shaftAt(ty + up + 1)) up++;
         if (down > 0 === up > 0) fail("a lift car needs a ':' shaft either below or above it");
-        add('lift', c0, c1, ty, { homeY: (ty + 1) * TILE, endY: (ty + 1 + up - down) * TILE });
+        const endY = (ty + 1 + up - down) * TILE;
+        add('lift', c0, c1, ty, { homeY: (ty + 1) * TILE, endY, to: endY, ridden: false, stuck: false });
       }
     });
     return list;

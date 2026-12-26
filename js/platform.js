@@ -145,6 +145,20 @@
     return hit || h.x !== x;
   }
 
+  // ---------- hazards ----------
+
+  function onHazard(space, h, T) {
+    if (h.y < -TILE) return true; // out of the bottom of the map
+    for (let tx = tileOf(h.x - TUNING.HAZARD_HALF_W); tx <= tileOf(h.x + TUNING.HAZARD_HALF_W); tx++) {
+      for (let ty = tileOf(h.y); ty <= tileOf(h.y + T.HERO_H); ty++) {
+        const c = cell(space, tx, ty);
+        const top = c === '^' ? TUNING.SPIKE_H : c === 'w' ? TUNING.LIQUID_H : 0;
+        if (top && h.y < ty * TILE + top && h.y + T.HERO_H > ty * TILE) return true;
+      }
+    }
+    return false;
+  }
+
   // ---------- hero movement ----------
 
   // A fresh jump press: Down+Jump on a one-way support drops through it, else the press is kept for JUMP_BUFFER.
@@ -244,8 +258,31 @@
 
   function resetPlatform(p) {
     if (p.kind === 'fall') Object.assign(p, { state: 'idle', timer: 0, vy: 0, y: p.homeY });
-    else if (p.kind === 'lift') p.y = p.homeY;
+    else if (p.kind === 'lift') Object.assign(p, { y: p.homeY, to: p.endY, ridden: false, stuck: false });
     p.dx = p.dy = 0;
+  }
+
+  const otherEnd = (p, y) => (y === p.homeY ? p.endY : p.homeY);
+
+  // Where a lift car goes this substep. A hero who boards it is carried to the other end (`to`; boarding mid-way it
+  // keeps the way it was to take him). Empty, it goes to the end nearer in height to where he stands. While he is in
+  // the air it holds still, so a jump on a riding car changes nothing; a hop on an arrived or stuck car sends it back,
+  // so it can never trap him.
+  function liftTarget(h, p, T) {
+    if (h.onGround && h.ride === p.id) {
+      if (!p.ridden) {
+        if (p.stuck) p.to = otherEnd(p, p.to);
+        else if (p.y === p.homeY || p.y === p.endY) p.to = otherEnd(p, p.y);
+        p.stuck = false;
+      }
+      p.ridden = true;
+      return p.to;
+    }
+    p.ridden = false;
+    if (!h.onGround) return p.y;
+    p.stuck = false;
+    p.to = Math.abs(h.y - p.homeY) <= Math.abs(h.y - p.endY) ? p.endY : p.homeY;
+    return otherEnd(p, p.to);
   }
 
   function advance(b, dt, T) {
@@ -260,9 +297,11 @@
         p.dx = x - p.x;
         p.x = x;
       } else if (p.kind === 'lift') {
-        const stood = h.onGround && h.ride === p.id;
-        const y = approach(p.y, stood ? p.endY : p.homeY, TUNING.LIFT_SPEED * dt);
-        if (stood && y > p.y && blocked(space, h.x, y, T)) continue; // never crush the rider into a ceiling
+        const y = approach(p.y, liftTarget(h, p, T), TUNING.LIFT_SPEED * dt);
+        if (p.ridden && y > p.y && blocked(space, h.x, y, T)) {
+          p.stuck = true; // never crush the rider into a ceiling
+          continue;
+        }
         p.dy = y - p.y;
         p.y = y;
       } else if (p.state === 'shake') {
@@ -301,22 +340,56 @@
     return approach(clamp(vx, -max, max), target, TUNING.ICE_ACCEL * dt);
   }
 
-  // Specials that teleport. slide: forward up to a wall.
-  function slide(b, dist, T) {
-    const step = Math.sign(dist) * 8;
-    for (let left = Math.abs(dist); left > 0; left -= 8) {
-      if (moveX(b.hero, b.map, left < 8 ? Math.sign(dist) * left : step, T)) break;
+  // ---------- specials that move the hero ----------
+
+  // Would a hero put at (x, y) stay clear of spikes, liquid and the bottom of the map, there and as he falls?
+  function safeSpot(space, x, y, T) {
+    let at = y;
+    for (;;) {
+      if (onHazard(space, { x, y: at }, T)) return false;
+      if (support(space, { x, y: at }, T)) return true;
+      const ground = landing(space, { x }, at, at - 16, T);
+      at = ground === null ? at - 16 : ground;
     }
   }
 
-  // Puts the hero beside enemy `e`, at the first x of `xs` that is clear of walls and (for a walker) not over a drop.
+  // Does the hero's box get from (x0, y0) to (x1, y1) in a straight line without meeting a wall?
+  function clearLine(space, x0, y0, x1, y1, T) {
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / 8));
+    for (let i = 1; i <= n; i++) if (blocked(space, x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, T)) return false;
+    return true;
+  }
+
+  // A wall-free way to (x, y): up or down first then across, or across first.
+  function reachable(space, h, x, y, T) {
+    const via = (cx, cy) => clearLine(space, h.x, h.y, cx, cy, T) && clearLine(space, cx, cy, x, y, T);
+    return via(h.x, y) || via(x, h.y);
+  }
+
+  // slide: a dash forward that stops at a wall, and before carrying him from safety over a hazard.
+  function slide(b, dist, T) {
+    const h = b.hero;
+    for (let left = Math.abs(dist); left > 0; left -= 8) {
+      const from = h.x;
+      const safe = safeSpot(b.map, from, h.y, T);
+      const hit = moveX(h, b.map, Math.sign(dist) * Math.min(8, left), T);
+      if (safe && !safeSpot(b.map, h.x, h.y, T)) {
+        h.x = from;
+        break;
+      }
+      if (hit) break;
+    }
+  }
+
+  // Puts the hero beside enemy `e`, at the first x of `xs` that he can reach without passing a wall, that is no hazard
+  // and (for a walker) not over a drop. False, and nothing moves, when there is none.
   function stepBeside(b, e, xs, flying, T) {
     const h = b.hero;
     const y = flying ? h.y : e.y;
     for (const want of xs) {
       const x = clamp(want, T.HERO_HALF_W, b.map.width - T.HERO_HALF_W);
       const sup = support(b.map, { x, y }, T);
-      if (blocked(b.map, x, y, T) || (!flying && !sup)) continue;
+      if ((!flying && !sup) || !safeSpot(b.map, x, y, T) || !reachable(b.map, h, x, y, T)) continue;
       Object.assign(h, { x, y, vy: 0, onGround: !!sup, ride: null, dropY: null });
       return true;
     }
@@ -342,6 +415,7 @@
     settle,
     airborne,
     resetPlatform,
+    onHazard,
     press,
     moveBody,
     moveHero,
