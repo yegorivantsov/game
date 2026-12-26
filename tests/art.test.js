@@ -136,13 +136,20 @@ function enemyBattle(type, state, attack, opts) {
   b.enemies = [];
   b.events = [];
   b.hero.x = 700;
-  const e = combat.spawnEnemy(b, type, 900, o.bossId);
+  const e = combat.spawnEnemy(b, type, 900);
   e.x = 900;
   e.facing = -1;
-  e.state = state;
-  e.attack = attack;
   e.cd = 9;
   const def = data.ENEMIES.find((d) => d.id === type);
+  if (def.role === 'boss' && attack) {
+    combat.startMove(b, e, attack); // a boss's warnings are the boxes his move marks
+    e.x = 900;
+    e.y = 0;
+    e.hidden = false;
+    b.events = [];
+  }
+  e.state = state;
+  e.attack = attack;
   e.timer = state === 'windup' ? def.windup * 0.4 : 0.2;
   if (o.phase) e.phase = o.phase;
   if (o.roar) e.roarUntil = b.time + 1;
@@ -213,105 +220,80 @@ test('the red tint pulses: weakest pulse is less red than the strongest', () => 
   assert.ok(sum(strong) > sum(weak));
 });
 
-test('every boss archetype is drawn in every phase, attack pose and roar, with a red windup for each attack', () => {
-  const bossDefs = data.ENEMIES.filter((d) => d.role === 'boss');
-  assert.ok(bossDefs.length >= 2);
-  for (const def of bossDefs) {
+test('every boss is drawn in every phase, attack pose and roar, with a red windup for each attack', () => {
+  for (const [i, boss] of data.BOSSES.entries()) {
+    const level = i + 1; // his own world's tint and palette
+    const attacks = boss.moves.map((m) => m.id);
     for (const phase of [1, 2, 3]) {
-      for (const attack of def.attacks) {
-        const wind = drawOnce(enemyBattle(def.id, 'windup', attack, { phase }), PEAK_T);
-        assert.ok(reds(wind).hex.length > 5 && reds(wind).rgba.length > 0, `${def.id} phase ${phase} ${attack}`);
-        assert.ok(wind.some((e) => e[0] === 'fillText' && e[1] === '!'), `${def.id} ${attack}: badge`);
-        assert.ok(drawOnce(enemyBattle(def.id, 'attack', attack, { phase }), 1.3).length > 100);
-      }
-      const roar = drawOnce(enemyBattle(def.id, 'idle', null, { phase, roar: true }), 1.3);
-      const calm = drawOnce(enemyBattle(def.id, 'idle', null, { phase }), 1.3);
-      assert.ok(roar.length > calm.length, `${def.id}: roar adds rings (phase ${phase})`);
-    }
-  }
-});
-
-// Every BOSSES row drawn with its own bossId (so its tint is worn): the telegraph is red even in the strongest tint
-// (k 0.33 for the Lava Hound and the Shadow Lord), for every attack of its archetype.
-test('every boss row winds up red in its own tint, for every attack and phase', () => {
-  const tints = new Set();
-  data.BOSSES.forEach((row, i) => {
-    const def = data.ENEMIES.find((d) => d.id === row.archetype);
-    const level = i + 1;
-    if (row.tint) tints.add(row.tint.k);
-    for (const phase of [1, 3]) {
-      for (const attack of def.attacks) {
-        const o = { level, phase, bossId: row.id };
-        const idle = drawOnce(enemyBattle(row.archetype, 'idle', null, o), PEAK_T);
-        const wind = drawOnce(enemyBattle(def.id, 'windup', attack, o), PEAK_T);
-        const label = `${row.id}/${attack} phase ${phase}`;
-        assert.ok(enemyBattle(def.id, 'windup', attack, o).enemies[0].bossId === row.id, label);
-        assert.ok(reds(wind).hex.length >= reds(idle).hex.length + 5, `${label}: sprite not red`);
-        assert.ok(reds(wind).rgba.length > reds(idle).rgba.length, `${label}: no red warning zone`);
+      const calm = drawOnce(enemyBattle(boss.id, 'idle', null, { level, phase }), PEAK_T);
+      for (const attack of attacks) {
+        const label = `${boss.id} phase ${phase} ${attack}`;
+        const wind = drawOnce(enemyBattle(boss.id, 'windup', attack, { level, phase }), PEAK_T);
+        assert.ok(reds(wind).hex.length >= reds(calm).hex.length + 5, `${label}: sprite not red`);
+        assert.ok(reds(wind).rgba.length > reds(calm).rgba.length, `${label}: no red warning zone`);
         assert.ok(reds(wind).hex.includes(BADGE_RED), `${label}: no badge`);
+        assert.ok(wind.some((e) => e[0] === 'fillText' && e[1] === '!'), `${label}: badge has no "!"`);
+        assert.ok(drawOnce(enemyBattle(boss.id, 'attack', attack, { level, phase }), 1.3).length > 100);
+      }
+      const roar = drawOnce(enemyBattle(boss.id, 'idle', null, { level, phase, roar: true }), 1.3);
+      assert.ok(roar.length > drawOnce(enemyBattle(boss.id, 'idle', null, { level, phase }), 1.3).length, `${boss.id}: roar adds rings`);
+    }
+  }
+});
+
+test('the fifteen bosses are fifteen different silhouettes', () => {
+  // the outline alone (the points of the paths, colours left out) of each boss standing at the same place
+  const shapes = data.BOSSES.map((boss, i) => {
+    const b = enemyBattle(boss.id, 'idle', null, { level: i + 1 });
+    const withBoss = drawOnce(b, 1.0);
+    return JSON.stringify(withBoss.filter((c) => c[0] === 'quadraticCurveTo' || c[0] === 'lineTo').map((c) => c.map((v) => (typeof v === 'number' ? Math.round(v) : v))));
+  });
+  assert.equal(new Set(shapes).size, data.BOSSES.length);
+});
+
+test('every attack is drawn twice over: its warning, then the thing itself', () => {
+  for (const [i, boss] of data.BOSSES.entries()) {
+    for (const m of boss.moves) {
+      const b = enemyBattle(boss.id, 'windup', m.id, { level: i + 1 });
+      const marked = b.hazards;
+      const calm = enemyBattle(boss.id, 'idle', null, { level: i + 1 });
+      const base = drawOnce(calm, 1.0).length;
+      for (const z of marked) {
+        calm.hazards = [z];
+        if (z.kind !== 'ice') assert.ok(drawOnce(calm, 1.0).length > base, `${boss.id}/${m.id}: ${z.kind} warning`);
+        calm.hazards = [{ ...z, warn: calm.time - 0.1, born: calm.time - 1 }];
+        assert.ok(drawOnce(calm, 1.0).length > base, `${boss.id}/${m.id}: ${z.kind} active`);
       }
     }
-  });
-  assert.ok(tints.has(0.33), 'the strongest tint is among the rows tested');
-});
-
-test('the volley, meteor and pounce warnings mark the ground they threaten; the bolt has its own sprite', () => {
-  const T = combat.TUNING;
-  const zones = (b) => drawOnce(b, PEAK_T).filter((c) => c[0] === 'fillRect' && c[3] > 40);
-  // volley: the line of fire in front of the sorcerer, as long as the bolts fly
-  const vb = enemyBattle('sorcerer', 'windup', 'volley', { level: 4 });
-  const ve = vb.enemies[0];
-  assert.ok(zones(vb).some((c) => c[1] <= ve.x - T.VOLLEY_RANGE + 2 && close2(c[3], T.VOLLEY_RANGE)), 'volley zone reaches VOLLEY_RANGE in front');
-  // meteor and pounce: a circle's worth of ground centred on the fixed target spot, not under the caster
-  for (const [type, attack, level, radius] of [['sorcerer', 'meteor', 4, T.METEOR_RADIUS], ['beast', 'pounce', 2, T.POUNCE_RADIUS]]) {
-    const b = enemyBattle(type, 'windup', attack, { level, phase: 2 });
-    b.enemies[0].targetX = 400;
-    const z = zones(b);
-    assert.ok(z.some((c) => c[1] <= 400 - radius + 1 && c[1] + c[3] >= 400 + radius - 1 && c[3] <= radius * 2 + 40), `${attack} zone around the target`);
-    b.enemies[0].targetX = 1200;
-    assert.notDeepEqual(zones(b), z, `${attack}: the zone follows targetX`);
   }
-  const calm = enemyBattle('sorcerer', 'idle', null, { level: 4 });
-  calm.projectiles.push({ id: 99, owner: 'enemy', kind: 'volley', x: 800, y: T.VOLLEY_Y, vx: -400, damage: 1 });
-  const bolt = setFills(drawOnce(calm, 1.0));
-  calm.projectiles[0].kind = 'spore';
-  assert.notDeepEqual(bolt, setFills(drawOnce(calm, 1.0)));
 });
 
-test('the meteor and pounce impact effects are drawn, and an airborne beast is drawn above the ground', () => {
-  const b = enemyBattle('beast', 'idle', null, { level: 2, phase: 1 });
+test('a warning covers the marked place, and a travelling one its whole lane', () => {
+  const zones = (b) => drawOnce(b, PEAK_T).filter((c) => c[0] === 'strokeRect');
+  const b = enemyBattle('troll', 'windup', 'clubSlam');
+  const calm = enemyBattle('troll', 'idle', null);
+  for (const z of b.hazards) {
+    calm.hazards = [z];
+    const [, x, , w] = zones(calm)[0];
+    const end = z.x + z.vx * (z.until - z.warn);
+    assert.ok(x <= Math.max(0, Math.min(z.x, end)) + 1 && x + w >= Math.min(1600, Math.max(z.x, end) + z.w) - 1, `${z.kind}: ${x}+${w}`);
+  }
+});
+
+test('a hidden boss is not drawn, an airborne one is drawn above the ground, a landing shakes the screen', () => {
+  const b = enemyBattle('templeApe', 'idle', null, { level: 9 });
+  const e = b.enemies[0];
+  const sy = () => drawOnce(b, 1.0).find((c) => c[0] === 'translate' && c[1] === 900);
+  const ground = sy()[2];
+  e.y = 120;
+  assert.equal(sy()[2], ground - 120);
+  e.hidden = true;
+  assert.equal(sy(), undefined);
+  e.hidden = false;
+  e.y = 0;
   const base = drawOnce(b, 1.0).length;
   b.events = [{ type: 'impact', x: 800, y: 0 }];
   assert.ok(drawOnce(b, 1.0).length > base);
-  b.events = [];
-  const e = b.enemies[0];
-  const sy = () => drawOnce(b, 1.0).find((c) => c[0] === 'translate' && c[1] === 900)[2];
-  const ground = sy();
-  e.state = 'attack';
-  e.attack = 'pounce';
-  e.y = 120;
-  assert.equal(sy(), ground - 120);
-});
-
-test('the shockwave warning covers the ground on both sides of the golem; the wave itself has its own sprite', () => {
-  const b = enemyBattle('golem', 'windup', 'shockwave', { level: 3 });
-  const e = b.enemies[0];
-  assert.equal(e.windupTotal, undefined, 'a hand-placed state has no windup length: art falls back to the row');
-  const zone = drawOnce(b, PEAK_T).filter((c) => c[0] === 'fillRect' && c[3] >= combat.TUNING.SHOCKWAVE_RANGE * 2);
-  assert.ok(zone.length > 0, 'a zone as wide as the wave travels, both ways');
-  assert.ok(zone.every((c) => c[1] <= e.x - combat.TUNING.SHOCKWAVE_RANGE + 1 && c[1] + c[3] >= e.x + combat.TUNING.SHOCKWAVE_RANGE - 1));
-  // the warning grows with the windup: it reads e.windupTotal when the battle stored it
-  e.windupTotal = e.timer * 1.0001;
-  const alpha = (log) => log.filter((c) => c[0] === 'set fillStyle' && /^rgba\(255,30,20,/.test(c[1])).map((c) => c[1]);
-  const late = alpha(drawOnce(b, PEAK_T));
-  e.windupTotal = e.timer * 4;
-  assert.notDeepEqual(alpha(drawOnce(b, PEAK_T)), late);
-
-  const calm = enemyBattle('golem', 'idle', null, { level: 3 });
-  calm.projectiles.push({ id: 99, owner: 'enemy', kind: 'shockwave', x: 800, y: combat.TUNING.SHOCKWAVE_Y, vx: 380, damage: 1 });
-  const wave = setFills(drawOnce(calm, 1.0));
-  calm.projectiles[0].kind = 'spore';
-  assert.notDeepEqual(wave, setFills(drawOnce(calm, 1.0)));
 });
 
 test('every HEROES id is drawn with every weapon type and a skin from each rarity without throwing', () => {
@@ -407,7 +389,7 @@ test('b.events produce effects and screen shake; the effects expire', () => {
 
 test('the boss slam shakes the screen while it lands', () => {
   const calm = drawOnce(enemyBattle('troll', 'idle', null), 1.0);
-  const slam = drawOnce(enemyBattle('troll', 'attack', 'slam'), 1.0);
+  const slam = drawOnce(enemyBattle('troll', 'attack', 'clubSlam'), 1.0);
   const first = (log) => log.find((e) => e[0] === 'translate').slice(1);
   assert.deepEqual(first(calm).map(Math.abs), [0, 0]);
   assert.notDeepEqual(first(slam).map(Math.abs), [0, 0]);
@@ -529,7 +511,7 @@ test('world enemy tint changes the sprite; world 1 and the troll stay untinted',
     return setFills(drawOnce(b, 1.0));
   };
   assert.ok(bossFills(1, 'troll').includes('#7f8a6c'));
-  assert.ok(!bossFills(2, 'marshSnapper').includes('#7f8a6c'));
+  assert.ok(!bossFills(2, 'swampCrocodile').includes('#7f8a6c'));
 });
 
 test('draw.pen mixes the hue before the red telegraph tint', () => {

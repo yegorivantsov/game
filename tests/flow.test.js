@@ -253,7 +253,7 @@ test('level and boss names', () => {
   assert.equal(flow.worldName(15), 'Shadow Citadel');
   assert.equal(flow.worldName(16), null);
   assert.equal(flow.bossName(1), 'Ancient Troll');
-  assert.equal(flow.bossName(2), 'Marsh Snapper');
+  assert.equal(flow.bossName(2), 'Swamp Crocodile');
   assert.equal(flow.bossName(16), null);
 });
 

@@ -38,24 +38,61 @@ function alive(e) {
   return e.state !== 'dead';
 }
 
-// Attacks that are jumped like a spore, not outrun; the meteor and the pounce hit a spot fixed at windup start (e.targetX).
-const JUMPED = new Set(['shockwave', 'volley']);
-// A jump keeps the hero above a bolt (30 px + the hero's hit width) from 0.05 to 0.67 s after it starts. The three bolts
-// take 0.52 s to pass, so it must start 0.05-0.14 s before the first bolt makes contact: aim for the middle.
-const VOLLEY_LEAD = 0.09;
-const SPOT_ATTACK = { meteor: TUNING.METEOR_RADIUS, pounce: TUNING.POUNCE_RADIUS };
+// ---------- a boss's marked boxes (b.hazards) ----------
 
-// Where an enemy attack that is being wound up will land (its own spot for most, the fixed target for a meteor or pounce).
-function threatSpot(e) {
-  return SPOT_ATTACK[e.attack] === undefined ? e.x : e.targetX;
+const LOOK_AHEAD = 1.5; // the player walks out of a mark that turns dangerous within this many seconds
+const MARGIN = TUNING.HERO_HALF_W + 10; // how far outside a mark he wants to stand
+const SPEED = 185; // the slowest hero: when walking will not do, he dashes
+
+const harmful = (z) => z.damage > 0;
+
+// When a jump started now is above height `top`: [from, to] in seconds (it rises to ~154 px).
+function airWindow(top) {
+  const root = Math.sqrt(Math.max(0, TUNING.JUMP_VELOCITY ** 2 - 2 * TUNING.GRAVITY * top));
+  return [(TUNING.JUMP_VELOCITY - root) / TUNING.GRAVITY, (TUNING.JUMP_VELOCITY + root) / TUNING.GRAVITY];
 }
 
-// The hit area of an enemy attack that is being wound up, as a distance from its spot.
-function threatReach(e) {
-  if (SPOT_ATTACK[e.attack] !== undefined) return SPOT_ATTACK[e.attack] + 30;
-  if (e.attack === 'slam') return TUNING.SLAM_RADIUS + 40;
-  if (e.attack === 'charge') return TUNING.ARENA_W;
-  return TUNING.ENEMY_REACH[e.type] + TUNING.HERO_HALF_W + 30;
+// The height he stands at (in the air: the floor he will come down to).
+const footing = (h) => (h.onGround ? h.y : 0);
+
+// Seconds until box `z` reaches the hero (0 = it is on him), or Infinity when it never will.
+function arrival(b, z) {
+  const h = b.hero;
+  const wait = Math.max(0, z.warn - b.time);
+  if (z.y >= footing(h) + TUNING.HERO_H || z.y + z.h <= footing(h)) return Infinity; // passes over or under him
+  const gapL = z.x - (h.x + TUNING.HERO_HALF_W);
+  const gapR = h.x - TUNING.HERO_HALF_W - (z.x + z.w);
+  if (gapL < 0 && gapR < 0) return wait;
+  if (!z.vx) return Infinity;
+  const gap = z.vx > 0 ? gapR : gapL;
+  if (gap < 0) return Infinity; // already past
+  const eta = wait + gap / Math.abs(z.vx);
+  return eta < z.until - b.time ? eta : Infinity;
+}
+
+// Should the jump be pressed now? It takes effect `delay` later, and should carry him over the whole of the box.
+function jumpNow(b, z, delay) {
+  const eta = arrival(b, z) - delay;
+  const [from, to] = airWindow(z.y + z.h - footing(b.hero));
+  const pass = z.vx ? (z.w + 2 * TUNING.HERO_HALF_W) / Math.abs(z.vx) : Math.min(z.until - z.warn, to - from);
+  const lead = Math.max(from + 0.02, (from + to - pass) / 2);
+  return eta <= lead && eta > lead - 0.09;
+}
+
+// The stretches of floor to get out of: marks that are (or soon will be) dangerous and cannot just be jumped.
+function marked(b, seen) {
+  return b.hazards.filter((z) => harmful(z) && z.dodge === 'move' && z.warn - b.time <= LOOK_AHEAD && seen(z));
+}
+
+const inside = (zones, x) => zones.some((z) => x > z.x - MARGIN && x < z.x + z.w + MARGIN);
+
+// The nearest place outside every mark; between two equally near ones, the one toward the middle.
+function safeSpot(zones, x) {
+  const mid = TUNING.ARENA_W / 2;
+  const edges = zones.flatMap((z) => [z.x - MARGIN - 4, z.x + z.w + MARGIN + 4]);
+  const free = edges.filter((c) => c >= TUNING.HERO_HALF_W && c <= TUNING.ARENA_W - TUNING.HERO_HALF_W && !inside(zones, c));
+  const cost = (c) => Math.abs(c - x) + (Math.abs(c - mid) < Math.abs(x - mid) ? 0 : 1);
+  return free.sort((p, q) => cost(p) - cost(q))[0];
 }
 
 // What the player would press right now, given the battle as it is. Each enemy attack is judged
@@ -68,14 +105,13 @@ function decide(b, m, rng, profile) {
   let target = null;
   let best = Infinity;
   for (const e of b.enemies) {
-    if (!alive(e)) continue;
+    if (!alive(e) || e.hidden) continue; // nothing to aim at while the boss is out of sight
     const d = Math.abs(e.x - h.x);
     if (d < best) {
       best = d;
       target = e;
     }
   }
-  if (!target) return input;
   for (const e of b.enemies) {
     const prev = m.state.get(e.id);
     if (e.state === 'windup' && prev !== 'windup') {
@@ -84,18 +120,23 @@ function decide(b, m, rng, profile) {
     }
     m.state.set(e.id, e.state);
   }
+  // each marked box is noticed, or missed, once
+  const seen = (z) => {
+    const key = `h${z.id}`;
+    if (!m.state.has(key)) m.state.set(key, rng() < profile.misplay ? 'missed' : 'seen');
+    return m.state.get(key) === 'seen';
+  };
 
-  // Dodge: an enemy blow is about to land (accounting for the reaction delay) -> dash away from it. Projectile attacks
-  // (a spore, an ember, the golem's shockwave, the sorcerer's volley) are not dashed: the rule below jumps the projectile
-  // instead. A meteor or pounce is dashed out of the spot it will hit, wherever its caster stands.
+  // Dodge an ordinary enemy's blow that is about to land (accounting for the reaction delay): dash away from it. Its
+  // spores and embers are not dashed: the rule below jumps the projectile instead. A boss's blows are the marked boxes.
   for (const e of b.enemies) {
-    if (!alive(e) || e.state !== 'windup' || JUMPED.has(e.attack) || (e.phase === undefined && ENEMY_BY_ID[e.type].ranged)) continue;
+    if (!alive(e) || e.state !== 'windup' || e.phase !== undefined || e.decoy || ENEMY_BY_ID[e.type].ranged) continue;
     if (m.missed.has(e.id)) continue;
     const late = e.timer - delay;
-    const spot = threatSpot(e);
-    if (late > 0 && late <= 0.17 && Math.abs(spot - h.x) <= threatReach(e) && h.dashCd <= delay) {
+    const reach = TUNING.ENEMY_REACH[e.type] + TUNING.HERO_HALF_W + 30;
+    if (late > 0 && late <= 0.17 && Math.abs(e.x - h.x) <= reach && h.dashCd <= delay) {
       input.dash = true;
-      const away = h.x >= spot ? 1 : -1;
+      const away = h.x >= e.x ? 1 : -1;
       const room = away > 0 ? TUNING.ARENA_W - h.x : h.x;
       const dir = room > 120 ? away : -away;
       input.right = dir > 0;
@@ -103,34 +144,7 @@ function decide(b, m, rng, profile) {
       return input;
     }
   }
-  // A volley: the player knows three bolts follow the windup, VOLLEY_GAP apart, and that one well-timed jump on the spot
-  // clears all of them. The bolts spawn at the sorcerer's front, so a hero standing next to it has no time to react to the
-  // first bolt: the jump is timed from the windup instead, to start (after the reaction delay) VOLLEY_LEAD before the first
-  // bolt arrives. The hero stops walking meanwhile (his stop takes the reaction delay too, so that much walking is
-  // counted in), because walking toward the bolts would bring them in early.
-  const incoming = (p) => p.owner === 'enemy' && p.kind === 'volley' && Math.sign(h.x - p.x) === Math.sign(p.vx);
-  let volleying = b.projectiles.some(incoming); // stands still until the last bolt has gone by
-  for (const e of b.enemies) {
-    if (!alive(e) || e.attack !== 'volley' || m.missed.has(e.id)) continue;
-    const winding = e.state === 'windup';
-    if (!winding && !(e.state === 'attack' && e.volleyLeft > 0)) continue;
-    volleying = true;
-    // seconds until the first bolt reaches the hero: it leaves when the windup ends (the hero's walking until his stop
-    // takes effect counted in); once bolts are flying, the nearest one that is coming at him
-    const front = e.x + e.facing * TUNING.ENEMY_BODY[e.type].hw;
-    const eta = (hx, from) => Math.max(0, Math.abs(hx - from) - TUNING.HERO_HALF_W - TUNING.PROJ_RADIUS) / TUNING.VOLLEY_SPEED;
-    let arrive = Infinity;
-    if (winding) arrive = e.timer + eta(h.x + h.vx * Math.max(0, delay - (e.windupTotal - e.timer)), front);
-    else {
-      for (const p of b.projectiles) {
-        if (incoming(p)) arrive = Math.min(arrive, eta(h.x, p.x));
-      }
-      if (e.volleyLeft === TUNING.VOLLEY_COUNT) arrive = eta(h.x, front); // the first bolt is about to leave
-    }
-    const late = arrive - VOLLEY_LEAD - delay;
-    if (late > -0.03 && late <= 0.03 && h.onGround) input.jump = true;
-  }
-  // Spores and shockwaves: jump over one that will reach the hero shortly after the reaction delay.
+  // Spores and embers: jump over one that will reach the hero shortly after the reaction delay.
   for (const p of b.projectiles) {
     if (p.owner !== 'enemy' || Math.sign(h.x - p.x) !== Math.sign(p.vx)) continue;
     if (!m.state.has(-p.id)) m.state.set(-p.id, rng() < profile.misplay ? 'missed' : 'seen');
@@ -138,6 +152,32 @@ function decide(b, m, rng, profile) {
     const eta = (Math.abs(h.x - p.x) - TUNING.HERO_HALF_W) / Math.abs(p.vx);
     if (eta > delay && eta <= delay + 0.15 && h.onGround) input.jump = true;
   }
+  // Marked boxes to be jumped (waves, lanes, rolling things); one at head height means keeping both feet down.
+  let keepDown = false;
+  let brace = false; // something is rolling at him: he waits for it, walking into it would bring it in early
+  for (const z of b.hazards) {
+    if (!harmful(z) || !seen(z)) continue;
+    if (z.dodge === 'stay' && z.warn - b.time < 1) keepDown = true;
+    else if (z.dodge === 'jump') {
+      if (z.vx && arrival(b, z) < delay + 0.9) brace = true;
+      if (jumpNow(b, z, delay)) input.jump = true; // if he is still in the air, the press waits for him
+    }
+  }
+
+  const zones = marked(b, seen);
+  if (inside(zones, h.x)) {
+    // out of the marked floor first; everything else waits
+    const to = safeSpot(zones, h.x);
+    if (to !== undefined) {
+      input.left = to < h.x;
+      input.right = to > h.x;
+      const soon = Math.min(...zones.filter((z) => inside([z], h.x)).map((z) => z.warn - b.time));
+      input.dash = h.dashCd <= delay && soon - delay < Math.abs(to - h.x) / SPEED;
+    }
+    if (keepDown) input.jump = false;
+    return input;
+  }
+  if (!target) return input;
 
   const dx = target.x - h.x;
   const dir = dx >= 0 ? 1 : -1;
@@ -157,12 +197,17 @@ function decide(b, m, rng, profile) {
     inRange = dist <= s.reach + hw - 8;
     if (dist > s.reach + hw - 20) move = dir;
   }
-  if (volleying) move = 0;
+  if (brace) move = 0;
+  // never walk into a mark (his keys take `delay` to change, so he looks that much further ahead)
+  if (move !== 0 && inside(zones, h.x + move * (s.speed * delay + 30))) move = 0;
   if (move === 0 && h.facing !== dir) move = dir; // turn to face the target
   input.right = move > 0;
   input.left = move < 0;
   const facing = move !== 0 ? move : h.facing;
   if (inRange && facing === dir) input.attack = true;
+  // one who is up in the air (a perch, a leap) is met with a jumping swing
+  if (inRange && !s.ranged && target.y > 50 && target.y < 190 && h.onGround && zones.length === 0) input.jump = true;
+  if (keepDown) input.jump = false;
 
   if (h.specialCd <= delay && facing === dir) {
     input.special = SPECIAL_RANGE[s.special](dist);

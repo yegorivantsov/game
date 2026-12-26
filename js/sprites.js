@@ -1,6 +1,6 @@
 'use strict';
-// Sprites for the troll and the archetypes added after the demo (skeleton, imp, bat, the golem, sorcerer and beast
-// bosses), the ember, shockwave and volley projectiles and the blink and impact effects.
+// Sprites for the troll, golem and witch bosses and the enemies added after the demo (skeleton, imp, bat), the ember
+// projectile and the blink and impact effects. The other bosses are in art_bosses.js.
 // js/art.js merges these tables into its own. Every enemy sprite is `(P, e, a)`: P is the hand-drawn pen (colour hue and
 // red telegraph tint already handled by draw.pen), e the enemy, a = {wind 0..1 (winding up), strike 1..0 (recovering),
 // walk, ph (walk phase), roar}. The origin is the enemy's feet, facing +x, up is -y. Draws only through P.ctx.
@@ -12,23 +12,22 @@
   const swing = (a, s) => (a.walk ? Math.sin(a.ph + (s > 0 ? 0 : Math.PI)) * 8 : 0);
 
   const ENEMY_ART = {
-    // The demo's boss: swipe, ground slam and charge.
+    // The first boss: a club that slams the ground, a thrown rock.
     troll(P, e, a) {
       const tp = e.phase || 1;
       const skin = mix('#7f8a6c', '#c0583a', (tp - 1) * 0.18);
       const dark = mix(skin, '#000000', 0.3);
-      const charge = e.attack === 'charge' && e.state === 'attack';
       if (tp >= 2) glow(P.ctx, 0, -80, 110, tp >= 3 ? '#ff3a1a' : '#ff9a2a', 0.2 + (tp - 2) * 0.12);
       for (const s of [-1, 1]) {
         const sw = a.walk ? Math.sin(a.ph + (s > 0 ? 0 : Math.PI)) * 9 : 0;
-        limb(P, s * 18, -50, s * 22 + sw + (charge ? -s * 6 : 0), -3, 24, dark);
+        limb(P, s * 18, -50, s * 22 + sw, -3, 24, dark);
       }
       limb(P, -30, -110, -40, -66 - a.roar * 40, 18, dark); // far arm
       ell(P, 0, -88, 48, 44, skin);
       ell(P, 6, -80, 28, 28, mix(skin, '#ffffff', 0.25));
       shape(P, [[-30, -56], [30, -56], [26, -36], [0, -32], [-26, -36]], '#6b4528', true);
-      const hx = 18 + (charge ? 16 : 0) - a.wind * 8 - a.roar * 10;
-      const hy = -126 + (charge ? 8 : 0) - a.roar * 5;
+      const hx = 18 - a.wind * 8 - a.roar * 10;
+      const hy = -126 - a.roar * 5;
       ell(P, hx, hy, 23, 20, skin);
       shape(P, [[hx - 4, hy - 8], [hx + 24, hy - 12], [hx + 20, hy - 3], [hx - 4, hy - 2]], dark, true); // brow
       ell(P, hx + 12, hy - 1, 4.5, 4, tp >= 2 ? '#ff4a2a' : '#ffe34a');
@@ -37,10 +36,10 @@
       shape(P, [[hx + 16, hy + 7], [hx + 20, hy - 5], [hx + 23, hy + 6]], '#f6f0dc', true);
       const up = e.state === 'windup' ? a.wind : 0;
       const rest = [52, -74];
-      const top = e.attack === 'slam' ? [4, -176] : [14, -160];
+      const top = e.attack === 'clubSlam' ? [4, -176] : [14, -160];
       let hand = [lerp(rest[0], top[0], up), lerp(rest[1], top[1], up)];
       let ang = lerp(1.25, -2.4, up);
-      if (e.state === 'attack' && !charge) {
+      if (e.state === 'attack') {
         hand = [lerp(rest[0], 76, a.strike), lerp(rest[1], -34, a.strike)];
         ang = 1.25 + 0.4 * a.strike;
       }
@@ -58,15 +57,15 @@
       ell(P, 70, 8, 4, 4, '#b8b2a8');
       P.ctx.restore();
     },
-    // A heap of grey rock with glowing cracks that burn hotter every phase. Slow: it lifts both fists for the slam and
-    // the shockwave, and drops them on the ground. Same pose conventions as the troll above.
-    golem(P, e, a) {
+    // A heap of grey rock with glowing cracks that burn hotter every phase. Slow: it lifts its fists to call up the lava
+    // and drops them on the ground. Same pose conventions as the troll above.
+    magmaGolem(P, e, a) {
       const tp = e.phase || 1;
       const rock = mix('#8a7e72', '#5a2e24', (tp - 1) * 0.22);
       const dark = mix(rock, '#000000', 0.35);
       const lava = tp >= 3 ? '#ff3a1a' : '#ffa42a';
       const up = e.state === 'windup' ? a.wind : 0;
-      const wave = e.attack === 'shockwave';
+      const wave = e.attack === 'lavaGeysers';
       P.ctx.scale(1.1, 1.1); // a heap of rock that fills its 124 px wide, 150 px tall body box
       glow(P.ctx, 0, -84, 90 + tp * 12, lava, 0.12 + tp * 0.07);
       for (const s of [-1, 1]) {
@@ -196,15 +195,15 @@
       shape(P, [[16, -13], [17, -9], [19, -13]], '#ffffff', true);
       wing(beat, 26, '#9a7ec0');
     },
-    // A tall robed caster with a crooked hat and a staff topped by an orb. A volley: the staff points forward and the orb
-    // swells; a meteor: the staff goes up over its head and a fire-orb gathers above it. Floats a little when it walks.
-    sorcerer(P, e, a) {
+    // A tall robed witch with a crooked hat and a staff topped by an orb. Icicles: the staff points forward and the orb
+    // swells; the frozen floor: the staff goes up over her head and a ball of frost gathers there. Floats as she walks.
+    frostWitch(P, e, a) {
       const tp = e.phase || 1;
       const robe = mix('#4a3a8a', '#7a2a6a', (tp - 1) * 0.3);
       const dark = mix(robe, '#000000', 0.35);
-      const magic = e.attack === 'meteor' ? '#ff8a2a' : '#c06aff';
+      const magic = e.attack === 'frostFloor' ? '#9ae8ff' : '#c06aff';
       const up = e.state === 'windup' ? a.wind : 0;
-      const sky = e.attack === 'meteor';
+      const sky = e.attack === 'frostFloor';
       P.ctx.scale(1.1, 1.1);
       P.ctx.translate(0, -Math.abs(Math.sin(a.ph)) * (a.walk ? 3 : 0));
       glow(P.ctx, 0, -80, 80 + tp * 14, '#a05aff', 0.1 + tp * 0.06);
@@ -217,7 +216,7 @@
       shape(P, [[-20, -121], [28, -121], [14, -128], [-4, -128 - up * 6]], dark, true); // hat brim
       shape(P, [[-8, -124], [14, -124], [10, -140 - up * 8], [30 + up * 6, -160 - up * 12], [-2, -144]], robe, true); // crooked hat
       limb(P, -14, -92, -26 - a.roar * 12, -62 - a.roar * 40, 12, dark); // far arm
-      // near arm and staff: held beside the body, forward for a volley, overhead for a meteor
+      // near arm and staff: held beside the body, forward for icicles, overhead for the frost
       const rest = [34, -80];
       const hand = sky || a.roar ? [lerp(rest[0], 20, up || a.roar), lerp(rest[1], -150, up || a.roar)] : [lerp(rest[0], 56, up), lerp(rest[1], -92, up)];
       limb(P, 14, -92, hand[0], hand[1], 12, robe);
@@ -230,58 +229,10 @@
       ell(P, tip[0] + 2, tip[1] - 2, r * 0.45, r * 0.45, '#ffffff');
       if (a.roar) ell(P, 10, -104, 6, 5 + a.roar * 3, '#2a0c14'); // open mouth
     },
-    // A big maned cat on four legs: quick, crouches low for a pounce, stretches in the leap, runs head down in a charge.
-    beast(P, e, a) {
-      const tp = e.phase || 1;
-      const fur = mix('#b88a4a', '#a8442a', (tp - 1) * 0.22);
-      const mane = mix('#6b3f1d', '#3a1a10', (tp - 1) * 0.3);
-      const air = e.y > 4 || (e.attack === 'pounce' && e.state === 'attack');
-      const charge = e.attack === 'charge' && e.state === 'attack';
-      const crouch = a.wind * 22 + (a.roar ? -8 : 0);
-      const stretch = air ? 16 : charge ? 12 : 0;
-      P.ctx.translate(stretch - a.wind * 10, crouch);
-      if (tp >= 2) glow(P.ctx, 0, -60, 100, tp >= 3 ? '#ff3a1a' : '#ff9a2a', 0.15 + (tp - 2) * 0.1);
-      const gait = (fx, s) => (air ? (fx > 0 ? 18 : -24) : a.walk || charge ? Math.sin(a.ph * (charge ? 2 : 1) + (fx > 0 ? 0 : Math.PI) + (s > 0 ? 1.6 : 0)) * 14 : 0);
-      for (const s of [-1, 1]) {
-        for (const fx of [-34, 34]) lowerLimb(P, fx, -48, fx + gait(fx, s) * (s > 0 ? 0.8 : 1), -2 - crouch * (air ? 0 : 1), 16, fur);
-      }
-      shape(P, [[-44, -66], [-78, -92 + a.wind * 20 + Math.sin(a.ph) * 4], [-84, -84], [-48, -52]], fur, true); // tail
-      ell(P, -4, -62, 56, 30, fur);
-      ell(P, 6, -52, 38, 14, '#e6c88a'); // belly
-      ell(P, 44, -76, 34, 34, mane); // mane
-      ell(P, 56 + a.strike * 6, -72 + (charge ? 14 : 0) + a.wind * 6, 24, 21, fur); // head
-      shape(P, [[44, -92], [50, -112], [62, -94]], mane, true); // ears
-      shape(P, [[68, -80], [96, -66 + (charge ? 14 : 0)], [92, -56], [66, -58]], fur, true); // muzzle
-      ell(P, 96, -66 + (charge ? 14 : 0), 4, 3.4, INK);
-      ell(P, 66 + a.strike * 6, -78 + (charge ? 14 : 0), 4.2, 3.6, tp >= 2 ? '#ff4a2a' : '#ffe34a');
-      if (a.wind > 0.2 || a.strike > 0 || a.roar || air) {
-        shape(P, [[70, -60], [94, -54], [84, -34 - a.roar * 6]], '#2a0c14', true);
-        shape(P, [[74, -60], [78, -48], [82, -60]], '#ffffff', true);
-        shape(P, [[86, -58], [89, -47], [92, -57]], '#ffffff', true);
-      }
-    },
   };
 
   // Projectiles drawn here instead of art.js's built-in kinds: (P, p, t), already translated to the projectile.
   const PROJECTILE_ART = {
-    // The golem's wave: a crest of jagged rock and dust racing along the ground; a jump clears it.
-    shockwave(P, p, t) {
-      const f = Math.sin(t * 40) * 2;
-      glow(P.ctx, 0, 6, 54, '#ffa42a', 0.55);
-      P.ctx.scale(1.3, 1.3); // the hit zone is 30 px tall: draw it generously
-      shape(P, [[-46 + f, 14], [-30, -4], [-18, 4], [-4, -22], [8, -2], [22, -14], [30, 14]], '#8a7e72', true);
-      shape(P, [[-24, 14], [-12, 0], [0, 14]], '#c9bba8', true);
-      ell(P, 28, 8, 9, 7, '#ffd28a');
-      ell(P, -40, 10, 7, 5, '#c9bba8');
-    },
-    // The sorcerer's bolt: a violet orb with a bright core and a short trail, at knee height (a jump clears it).
-    volley(P, p, t) {
-      const f = Math.sin(t * 40) * 2;
-      glow(P.ctx, 0, 0, 56, '#c06aff', 0.8);
-      shape(P, [[-8, -11], [-46 + f, 0], [-8, 11]], '#8a3ae0', true);
-      ell(P, 0, 0, 14 + f / 2, 14 + f / 2, '#b05aff');
-      ell(P, 2, 0, 7, 7, '#f4e0ff');
-    },
     ember(P, p, t) {
       const f = Math.sin(t * 40) * 2;
       glow(P.ctx, 0, 0, 44, '#ff7a1a', 0.75);
@@ -325,39 +276,6 @@
     },
   };
 
-  // The rock that is about to fall onto the telegraphed spot: ctx at the target on the ground, k = windup progress 0..1.
-  function meteorFall(ctx, k) {
-    const y = -300 * (1 - k * k) - 30;
-    const f = 1 + k * 0.4;
-    glow(ctx, 0, y, 70 * f, '#ff7a1a', 0.7);
-    ctx.fillStyle = 'rgba(255,150,40,0.45)';
-    ctx.fillRect(-14 * f, y - 120, 28 * f, 120); // fiery tail
-    ctx.fillStyle = '#5a4034';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.arc(0, y, 26 * f, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#ff9a2a';
-    ctx.beginPath();
-    ctx.arc(-8 * f, y - 6 * f, 9 * f, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // The dotted path a pounce will take, from x0 to x1 on the ground, as high as the leap goes (ctx in world space).
-  function leapArc(ctx, x0, x1, ground, rise) {
-    ctx.save();
-    ctx.setLineDash([8, 8]);
-    ctx.strokeStyle = 'rgba(255,200,190,0.9)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(x0, ground);
-    ctx.quadraticCurveTo((x0 + x1) / 2, ground - rise * 2, x1, ground);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  SH.sprites = { ENEMY_ART, PROJECTILE_ART, FX_ART, meteorFall, leapArc };
+  SH.sprites = { ENEMY_ART, PROJECTILE_ART, FX_ART };
   if (typeof module !== 'undefined') module.exports = SH.sprites;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

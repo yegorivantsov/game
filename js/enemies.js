@@ -60,17 +60,14 @@
 
     function chooseAttack(b, e, def, dist) {
       const reach = tuned('ENEMY_REACH', e.type);
-      if (e.phase) bosses.choose(b, e, def, dist, api);
-      else if (def.ranged) {
+      if (def.ranged) {
         if (dist <= reach && platform.sameLevel(b, e)) startAttack(b, e, def.attacks[0], def.windup);
       } else if (dist <= reach * 0.9 && (!b.map || level(b, e))) startAttack(b, e, 'melee', def.windup);
     }
 
     function resolveAttack(b, e) {
       const h = b.hero;
-      if (e.phase !== undefined) {
-        bosses.resolve(b, e, api);
-      } else if (e.attack === 'melee') {
+      if (e.attack === 'melee') {
         const reach = tuned('ENEMY_REACH', e.type);
         const front = (h.x - e.x) * e.facing;
         if (front >= -TUNING.HERO_HALF_W && front <= reach && level(b, e)) hurtHero(b, e.damage, e.x);
@@ -111,7 +108,7 @@
       const bd = body(e.type);
       const reach = tuned('ENEMY_REACH', e.type);
       if (def.blink && dist < TUNING.BLINK_TRIGGER && b.time >= e.blinkUntil && platform.sameLevel(b, e)) return blink(b, e);
-      const speed = def.speed * e.speedMul * (1 + TUNING.BOSS_SPEED_PER_PHASE * ((e.phase || 1) - 1)) * (e.speedMult || 1);
+      const speed = def.speed * e.speedMul;
       const stop = Math.max(reach * 0.75, bd.hw + TUNING.HERO_HALF_W);
       if (b.map && def.flying) {
         if (fly(b, e, speed, stop, dt) && e.cd <= 0) chooseAttack(b, e, def, Math.abs(h.x - e.x));
@@ -128,20 +125,13 @@
       if (e.cd <= 0 && h.hp > 0) chooseAttack(b, e, def, dist);
     }
 
-    function update(b, e, dt) {
-      const def = enemyDef(e.type);
-      e.x += e.vx * dt;
-      e.vx *= Math.exp(-TUNING.KNOCKBACK_DECAY * dt);
-      if (e.cd > 0) e.cd = Math.max(0, e.cd - dt);
-      const dist = Math.abs(b.hero.x - e.x);
-
-      if (e.phase !== undefined && (b.time < e.roarUntil || bosses.update(b, e, dt, api))) {
-        // roaring (stands still, never attacks), or the boss archetype took over this tick
-      } else if (e.state === 'windup') {
+    // An ordinary enemy's turn: its windup, the blow, its rest, or a walk.
+    function act(b, e, def, dt, dist) {
+      if (e.state === 'windup') {
         e.timer -= dt; // no damage while winding up
         if (e.timer <= 0) {
           e.state = 'attack';
-          e.timer = TUNING.ENEMY_RECOVER; // a boss attack may set its own while it resolves
+          e.timer = TUNING.ENEMY_RECOVER;
           resolveAttack(b, e);
         }
       } else if (e.state === 'attack') {
@@ -149,10 +139,21 @@
         if (e.timer <= 0) {
           e.state = 'idle';
           e.attack = null;
-          const base = tuned('ENEMY_COOLDOWN', e.type);
-          e.cd = (base + rand(b) * TUNING.ENEMY_COOLDOWN_JITTER) * (e.cooldownMult || 1);
+          e.cd = tuned('ENEMY_COOLDOWN', e.type) + rand(b) * TUNING.ENEMY_COOLDOWN_JITTER;
         }
       } else idle(b, e, def, dt, dist);
+    }
+
+    function update(b, e, dt) {
+      const def = enemyDef(e.type);
+      e.x += e.vx * dt;
+      e.vx *= Math.exp(-TUNING.KNOCKBACK_DECAY * dt);
+      if (e.cd > 0) e.cd = Math.max(0, e.cd - dt);
+      if (e.decoy) {
+        e.timer = Math.max(0, e.timer - dt); // a shadow only copies its boss's pose
+        if (e.timer === 0) e.state = 'idle';
+      } else if (e.phase !== undefined) bosses.update(b, e, dt, api);
+      else act(b, e, def, dt, Math.abs(b.hero.x - e.x));
       const [lo, hi] = bounds(b, e);
       e.x = clamp(e.x, lo, hi);
     }
@@ -164,25 +165,25 @@
       emit(b, 'enemyDead', e.x, feet(b, e) + body(e.type).h / 2);
     }
 
-    // Marks killed enemies dead (a dead boss takes its minions with it) and advances boss phases: 'phase' is emitted
-    // once per threshold and the boss module brings in that phase's summons.
+    // Marks killed enemies dead (a dead boss takes its minions and marks with it) and advances boss phases: 'phase' is
+    // emitted once per threshold.
     function finalize(b) {
       for (const e of b.enemies.slice()) {
         if (!alive(e)) continue;
         if (e.hp <= 0) {
           kill(b, e);
-          if (e.phase !== undefined) for (const m of b.enemies) if (m.minion && alive(m)) kill(b, m);
+          if (e.phase !== undefined) {
+            for (const m of b.enemies) if (m.minion && alive(m)) kill(b, m);
+            b.hazards = [];
+          }
           continue;
         }
         while (e.phase && e.phase <= TUNING.BOSS_PHASES.length && e.hp <= e.maxHp * TUNING.BOSS_PHASES[e.phase - 1]) {
           e.phase += 1;
           // the roar cancels any attack in progress
           e.roarUntil = b.time + TUNING.BOSS_ROAR_TIME;
-          e.state = 'idle';
-          e.attack = null;
-          e.y = 0; // a beast roaring mid-pounce comes down
+          bosses.onPhase(b, e);
           emit(b, 'phase', e.x, body(e.type).h);
-          bosses.onPhase(b, e, api);
         }
       }
     }

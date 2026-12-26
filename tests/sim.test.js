@@ -100,144 +100,51 @@ test('the kid bot wins the eighth boss less often than the casual bot', () => {
   assert.ok(kid < casual, `kid ${kid} < casual ${casual}`);
 });
 
-test('the bot jumps a golem shockwave like a spore, never dashes from its windup, and copes with summoned minions', () => {
+// ---------- the bot against a boss's marked boxes ----------
+
+const never = () => 0.99; // never misplays and never misses a mark
+const always = () => 0.9999; // with misplay 1: misses every mark, and its wild beats are standing still
+
+// A boss who has just started `move` against a hero who stands still unless the bot says otherwise; runs until the move
+// is over and counts the hurts. `gap` is how far the boss stands from the hero.
+function botAgainst(level, move, rng, gap = 250, heroId = 'bronn') {
   const { botInput } = require('../tools/bot.js');
   const combat = require('../js/combat.js');
-  const never = () => 0.99; // never misplays
-  const mk = () => {
-    const b = combat.createBattle({ heroId: 'bronn', levelIndex: 3, seed: 4 });
-    b.hero.hp = b.hero.maxHp = 1e9;
-    return b;
-  };
-  // windup of the shockwave: no dash (it is jumped, not outrun)
-  const w = mk();
-  const golem = w.enemies[0];
-  golem.x = w.hero.x + 500;
-  golem.state = 'windup';
-  golem.attack = 'shockwave';
-  golem.timer = 0.4;
-  for (let i = 0; i < 30; i++) {
-    assert.equal(botInput(w, never).dash, false, 'no dash during the shockwave windup');
-    combat.stepBattle(w, { dummy: 0 }, 1 / 60);
-    golem.timer = 0.4;
-    golem.state = 'windup';
-  }
-  // a wave on its way: the bot asks for a jump shortly before it arrives (we press nothing else: the hero stands
-  // still, so the timing is the rule's own), and that jump clears it
-  const b = mk();
-  b.enemies[0].dummy = true;
-  b.enemies[0].x = b.hero.x + 700;
-  b.projectiles.push({ id: 90, owner: 'enemy', kind: 'shockwave', x: b.hero.x - 250, y: 22, vx: 380, mult: 1, radius: 0, range: 900, traveled: 0, damage: 5 });
-  let jumped = false;
-  let hurt = 0;
-  for (let i = 0; i < 120; i++) {
-    const jump = !jumped && botInput(b, never).jump;
-    jumped = jumped || jump;
-    combat.stepBattle(b, { jump }, 1 / 60);
-    hurt += b.events.filter((e) => e.type === 'hurt').length;
-  }
-  assert.ok(jumped, 'the bot jumped');
-  assert.equal(hurt, 0, 'and the wave missed');
-  // summoned minions are ordinary enemies: a whole boss fight with summons runs without throwing
-  const s = combat.createBattle({ heroId: 'bronn', levelIndex: 8, seed: 2 });
-  s.enemies[0].hp = s.enemies[0].maxHp * 0.4;
-  const rng = combat.mulberry32(5);
-  for (let i = 0; i < 1500 && s.status === 'running'; i++) combat.stepBattle(s, botInput(s, rng), 1 / 30);
-  assert.ok(s.enemies.some((e) => e.minion));
-});
-
-test('the bot dashes away from a meteor or pounce it notices (never from a volley), and a missed one is not dodged', () => {
-  const { botInput, REACTION_DELAY } = require('../tools/bot.js');
-  const combat = require('../js/combat.js');
-  const never = () => 0.99; // never misplays
-  const always = () => 0; // misplays every beat and misses every telegraph
-  const mk = (level, attack, rng) => {
-    const b = combat.createBattle({ heroId: 'bronn', levelIndex: level, seed: 4 });
-    b.hero.hp = b.hero.maxHp = 1e9;
-    const boss = b.enemies[0];
-    boss.x = b.hero.x + (attack === 'pounce' ? 400 : 350);
-    boss.cd = 99;
-    boss.state = 'windup';
-    boss.attack = attack;
-    boss.windupTotal = boss.timer = REACTION_DELAY + 0.1;
-    if (attack !== 'volley') boss.targetX = b.hero.x;
-    return [b, boss, rng];
-  };
-  const dashSeen = (b, boss, rng) => {
-    let dash = false;
-    let hurts = 0;
-    for (let i = 0; i < 24 && !dash; i++) {
-      const input = botInput(b, rng);
-      dash = dash || input.dash;
-      combat.stepBattle(b, input, 1 / 60);
-      hurts += b.events.filter((e) => e.type === 'hurt').length;
-    }
-    return { dash, hurts };
-  };
-  for (const [level, attack] of [[4, 'meteor'], [2, 'pounce']]) {
-    const [b, boss] = mk(level, attack);
-    assert.equal(boss.type, level === 4 ? 'sorcerer' : 'beast');
-    const r = dashSeen(b, boss, never);
-    assert.ok(r.dash, `${attack}: the bot dashes within 0.4 s`);
-    assert.equal(r.hurts, 0, `${attack}: and is not hit`);
-    const [m, mb] = mk(level, attack);
-    assert.equal(dashSeen(m, mb, always).dash, false, `${attack}: a missed telegraph is not dodged`);
-  }
-  // a volley is jumped, not dashed
-  const [v, vb] = mk(4, 'volley');
-  assert.equal(dashSeen(v, vb, never).dash, false);
-});
-
-// ---------- the bot against the sorcerer's volley ----------
-
-// A phase 1 fight against the Frost Witch (level 4) that can neither kill nor be killed: runs until the sorcerer has
-// started `volleys` volleys and the last one's bolts have flown (2 s later), and counts the times the hero was hurt (in
-// phase 1 only bolts hurt). `profile` is the bot's (reaction, misplay), `rng` its random source.
-function volleyFight(heroId, rng, profile, volleys = 10) {
-  const { botInput } = require('../tools/bot.js');
-  const combat = require('../js/combat.js');
-  const b = combat.createBattle({ heroId, levelIndex: 4, seed: 6 });
+  const b = combat.createBattle({ heroId, levelIndex: level, seed: 4 });
   const boss = b.enemies[0];
   b.hero.hp = b.hero.maxHp = 1e9;
-  boss.hp = boss.maxHp = 1e9;
-  let started = 0;
-  let wasWinding = false;
+  b.hero.x = 700;
+  boss.x = b.hero.x + gap;
+  combat.startMove(b, boss, move);
   let hurts = 0;
-  let over = null;
-  for (let i = 0; i < 30 * 600; i++) {
-    combat.stepBattle(b, botInput(b, rng, profile), 1 / 30);
-    const winding = boss.state === 'windup' && boss.attack === 'volley';
-    if (winding && !wasWinding) started += 1;
-    wasWinding = winding;
+  for (let i = 0; i < 60 * 8 && (boss.state !== 'idle' || b.hazards.length); i++) {
+    boss.hp = boss.maxHp;
+    boss.cd = 99;
+    const input = botInput(b, rng, { reaction: 0.35, misplay: rng === always ? 1 : 0.25 });
+    combat.stepBattle(b, Object.assign({}, input, { attack: false, special: false }), 1 / 60);
     hurts += b.events.filter((e) => e.type === 'hurt').length;
-    if (started === volleys && over === null) over = b.time + 2;
-    if (over !== null && b.time >= over) break;
   }
-  assert.ok(over !== null, 'the sorcerer threw its volleys');
-  return { started, hurts, time: b.time, heroX: b.hero.x, rng: b.rng };
+  return hurts;
 }
 
-test('the bot jumps a sorcerer volley in time, whether it fights close up or from afar; misplays and a missed windup are hit', () => {
-  const { PROFILES } = require('../tools/bot.js');
-  const combat = require('../js/combat.js');
-  const never = () => 0.99; // never misplays and never misses a telegraph
-  const hopeless = { reaction: PROFILES.casual.reaction, misplay: 1 }; // misses every telegraph and plays wild every beat
-  // bronn chases the sorcerer to point blank (the bolts are born next to him), lirel shoots from afar
-  for (const heroId of ['bronn', 'lirel']) {
-    const good = volleyFight(heroId, never, PROFILES.casual);
-    const bad = volleyFight(heroId, combat.mulberry32(5), hopeless);
-    assert.equal(good.started, 10);
-    assert.ok(good.hurts <= 3, `${heroId}: ${good.hurts} bolts hit in 10 volleys when the bot reacts`);
-    assert.ok(bad.hurts >= 6 && bad.hurts >= 3 * good.hurts + 3, `${heroId}: ${bad.hurts} hits without the dodge vs ${good.hurts} with it`);
-    // the kid profile (slower, 25 % misplays) is still hit sometimes, but dodges far more than it fails
-    const kid = volleyFight(heroId, combat.mulberry32(11), PROFILES.kid);
-    assert.ok(kid.hurts >= 1 && kid.hurts < bad.hurts, `${heroId}: kid ${kid.hurts} vs hopeless ${bad.hurts}`);
+test('the bot gets out of a marked spot and jumps a marked wave; a mark it misses still hits', () => {
+  for (const [level, move, gap] of [
+    [1, 'clubSlam', 200],
+    [1, 'rockThrow', 400],
+    [2, 'diveBurst', 300],
+    [3, 'lavaGeysers', 300],
+    [4, 'frostFloor', 400],
+    [6, 'webShot', 300],
+  ]) {
+    assert.equal(botAgainst(level, move, never, gap), 0, `${move}: dodged`);
+    assert.ok(botAgainst(level, move, always, gap) > 0, `${move}: a missed mark hits`);
   }
 });
 
-test('the bot against the sorcerer is deterministic for a seed: same profile and rng, same fight', () => {
-  const { PROFILES } = require('../tools/bot.js');
-  const combat = require('../js/combat.js');
-  const run = () => volleyFight('bronn', combat.mulberry32(21), PROFILES.casual);
-  assert.deepEqual(run(), run());
+test('the bot fights every boss deterministically for a seed', () => {
+  for (const lv of data.LEVELS) {
+    const gear = sim.expectedGear('rix', lv.index);
+    const run = () => sim.simulate('rix', lv.index, gear, 9, { profile: PROFILES.kid });
+    assert.deepEqual(run(), run(), `level ${lv.index}`);
+  }
 });

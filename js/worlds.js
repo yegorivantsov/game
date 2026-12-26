@@ -1,7 +1,7 @@
 'use strict';
-// World and boss tables: data only, no dependencies. js/data.js re-exports them.
+// World table: data only, no dependencies. js/data.js re-exports it. The bosses are in js/boss_list.js.
 // Each world is one level (its map is in js/levels.js) that ends in the world's boss.
-// To add a world: one WORLDS row + one BOSSES row + one map in js/levels.js.
+// To add a world: one WORLDS row + one boss in js/boss_list.js + one map in js/levels.js.
 (function (root) {
   const SH = (root.SH = root.SH || {});
 
@@ -40,7 +40,7 @@
       id: 2,
       name: 'Sunken Marsh',
       roster: { melee: 'goblin', fast: 'bat', ranged: 'mushroom', extra: null },
-      boss: 'marshSnapper',
+      boss: 'swampCrocodile',
       palette: {
         sky: ['#3d4f4a', '#7f9a8c', '#c6d4b8'],
         sunGlow: '#e8f0c0',
@@ -115,7 +115,7 @@
       id: 5,
       name: 'Golden Dunes',
       roster: { melee: 'skeleton', fast: 'wolf', ranged: 'mushroom', extra: null },
-      boss: 'duneLion',
+      boss: 'sandScorpion',
       palette: {
         sky: ['#d8742a', '#f2a83a', '#fde39a'],
         sunGlow: '#fff2b0',
@@ -140,7 +140,7 @@
       id: 6,
       name: 'Crystal Mines',
       roster: { melee: 'skeleton', fast: 'bat', ranged: 'mushroom', extra: 'imp' },
-      boss: 'crystalGolem',
+      boss: 'crystalSpider',
       palette: {
         sky: ['#1a1060', '#4a2aa0', '#3a8ad8'],
         sunGlow: '#6ae4ff',
@@ -165,7 +165,7 @@
       id: 7,
       name: 'Storm Cliffs',
       roster: { melee: 'goblin', fast: 'wolf', ranged: 'imp', extra: 'bat' },
-      boss: 'stormCaller',
+      boss: 'stormEagle',
       palette: {
         sky: ['#2a3040', '#5a6a82', '#98a6ba'],
         sunGlow: '#c8d4e8',
@@ -190,7 +190,7 @@
       id: 8,
       name: 'Moonlit Graveyard',
       roster: { melee: 'skeleton', fast: 'bat', ranged: 'imp', extra: 'goblin' },
-      boss: 'graveTroll',
+      boss: 'boneReaper',
       palette: {
         sky: ['#070a1e', '#141c46', '#3c5090'],
         sunGlow: '#b8c8f0',
@@ -215,7 +215,7 @@
       id: 9,
       name: 'Jungle Ruins',
       roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'skeleton' },
-      boss: 'thunderApe',
+      boss: 'templeApe',
       palette: {
         sky: ['#1c5a3a', '#4a9a58', '#c8d878'],
         sunGlow: '#f4f0a0',
@@ -240,7 +240,7 @@
       id: 10,
       name: 'Coral Depths',
       roster: { melee: 'skeleton', fast: 'bat', ranged: 'mushroom', extra: 'wolf' },
-      boss: 'coralColossus',
+      boss: 'deepKraken',
       palette: {
         sky: ['#06304a', '#0e6a86', '#3ab4b8'],
         sunGlow: '#a8f4f0',
@@ -265,7 +265,7 @@
       id: 11,
       name: 'Cloud Kingdom',
       roster: { melee: 'goblin', fast: 'bat', ranged: 'imp', extra: 'wolf' },
-      boss: 'skyQueen',
+      boss: 'skyDragon',
       palette: {
         sky: ['#5a9ae8', '#a8d0f8', '#fff4e0'],
         sunGlow: '#fff0b0',
@@ -315,7 +315,7 @@
       id: 13,
       name: 'Bramble Keep',
       roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'imp' },
-      boss: 'brambleKing',
+      boss: 'brambleQueen',
       palette: {
         sky: ['#4a0a2a', '#c8305e', '#ff8a70'],
         sunGlow: '#ffc8c0',
@@ -340,7 +340,7 @@
       id: 14,
       name: 'Volcano Heart',
       roster: { melee: 'skeleton', fast: 'bat', ranged: 'imp', extra: 'wolf' },
-      boss: 'lavaHound',
+      boss: 'threeHeadedHound',
       palette: {
         sky: ['#060204', '#3a0612', '#d01818'],
         sunGlow: '#ff3a10',
@@ -387,31 +387,6 @@
     },
   ];
 
-  // Same order as WORLDS. archetype: which boss AI and art (an ENEMIES id with role 'boss'). Twists: speedMult
-  // (walking speed), cooldownMult (its attack cooldowns; ENEMY_COOLDOWN x mult stays >= 0.8 s), hpMult (0.8-1.25,
-  // tuning only), summon ({enemy, count} arrive at each phase change and vanish with the boss) or null.
-  // The balance sim set every twist (the spec table lists them); tests/data.test.js TUNED_TWISTS must match.
-  const bossRow = (id, name, archetype, tint, twist) =>
-    Object.assign({ id, name, archetype, tint, speedMult: 1, cooldownMult: 1, hpMult: 1, summon: null }, twist);
-  const hue = (color, k = 0.3) => ({ color, k });
-  const BOSSES = [
-    bossRow('troll', 'Ancient Troll', 'troll', null, { speedMult: 1.4, hpMult: 0.99 }),
-    bossRow('marshSnapper', 'Marsh Snapper', 'beast', hue('#3a8a4a'), { hpMult: 0.9 }),
-    bossRow('magmaGolem', 'Magma Golem', 'golem', hue('#ff6a1a')),
-    bossRow('frostWitch', 'Frost Witch', 'sorcerer', hue('#7ac8ff'), { hpMult: 0.95 }),
-    bossRow('duneLion', 'Dune Lion', 'beast', hue('#e8a030'), { speedMult: 1.075 }),
-    bossRow('crystalGolem', 'Crystal Golem', 'golem', hue('#3ae0f0'), { hpMult: 0.95, summon: { enemy: 'bat', count: 1 } }),
-    bossRow('stormCaller', 'Storm Caller', 'sorcerer', hue('#6a7ac8'), { hpMult: 0.95 }),
-    bossRow('graveTroll', 'Grave Troll', 'troll', hue('#8a7ab8'), { speedMult: 0.9, cooldownMult: 1.3, summon: { enemy: 'skeleton', count: 1 } }),
-    bossRow('thunderApe', 'Thunder Ape', 'beast', hue('#c8b02a'), { speedMult: 1.2 }),
-    bossRow('coralColossus', 'Coral Colossus', 'golem', hue('#e8607a'), { hpMult: 0.95, summon: { enemy: 'wolf', count: 1 } }),
-    bossRow('skyQueen', 'Sky Queen', 'sorcerer', hue('#f0d050'), { hpMult: 0.85, summon: { enemy: 'bat', count: 3 } }),
-    bossRow('clockworkTitan', 'Clockwork Titan', 'golem', hue('#c88030'), { cooldownMult: 0.85, hpMult: 0.95 }),
-    bossRow('brambleKing', 'Bramble King', 'troll', hue('#c83a6a'), { speedMult: 0.9, hpMult: 0.88, summon: { enemy: 'goblin', count: 1 } }),
-    bossRow('lavaHound', 'Lava Hound', 'beast', hue('#ff3a1a', 0.33), { hpMult: 0.95 }),
-    bossRow('shadowLord', 'Shadow Lord', 'sorcerer', hue('#9a2ae0', 0.33), { cooldownMult: 1.4, hpMult: 0.9, summon: { enemy: 'imp', count: 1 } }),
-  ];
-
-  SH.worlds = { WORLDS, BOSSES };
+  SH.worlds = { WORLDS };
   if (typeof module !== 'undefined') module.exports = SH.worlds;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

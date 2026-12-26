@@ -1,281 +1,164 @@
 'use strict';
-// Boss AI: one table of archetypes (troll, golem, sorcerer, beast), each with its attack choice, how an attack lands and its
-// per-tick movement. Pure logic that never requires combat.js: combat hands in an `api` of its own helpers
-// (api = {TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, blink, alive, body, clamp}; every
-// helper takes the battle `b` first) and merges `TUNING` below into its own, so combat.TUNING.SLAM_RADIUS etc. exist.
-// A boss row's twists (speedMult, cooldownMult, hpMult, summon) are applied by combat; this file only reads e.summon.
+// How a boss behaves: how he gets about between attacks (walker, rooted, flyer, teleporter, jumper), which move he
+// picks, the run of a move (windup, attack, rest) and what a new phase or death does. The moves themselves are in
+// boss_moves.js, the fifteen bosses in boss_list.js. Pure logic that never requires combat.js: combat hands in its
+// helpers as `api` (see boss_moves.js) and merges `TUNING` below into its own.
 (function (root) {
   const SH = (root.SH = root.SH || {});
+  const list = typeof require !== 'undefined' ? require('./boss_list.js') : SH.bossList;
+  const moves = typeof require !== 'undefined' ? require('./boss_moves.js') : SH.bossMoves;
 
-  // Boss constants; the per-enemy tables (ENEMY_BODY, ENEMY_REACH, ENEMY_COOLDOWN) stay in combat.
   const TUNING = {
     BOSS_KNOCKBACK_SCALE: 0.15,
     BOSS_DAMAGE_TAKEN: [0.19, 0.15, 0.11], // boss armor: multiplier on all damage it takes, per phase
     BOSS_ROAR_TIME: 1.5, // after each phase change the boss roars: no attacks, no damage taken
     BOSS_PHASES: [0.66, 0.33],
     BOSS_SPEED_PER_PHASE: 0.15,
-    SLAM_RADIUS: 230,
-    SLAM_MULT: 1.15,
-    SLAM_WINDUP_MULT: 1.25,
-    SLAM_CLEAR_Y: 30, // a hero higher than this dodges the slam
-    SLAM_TRIGGER: 200,
-    CHARGE_TRIGGER: 200,
-    CHARGE_SPEED: 650,
-    CHARGE_TIME: 0.7,
-    CHARGE_MULT: 2.81,
-    CHARGE_HIT_H: 84, // the charging troll's hitbox height: a full jump clears it
-    // golem: from phase 2 a far golem sends a low wave each way; a jump clears it
-    SHOCKWAVE_SPEED: 380,
-    SHOCKWAVE_RANGE: 900,
-    SHOCKWAVE_Y: 22, // the wave's height: a hero higher than this + the projectile radius jumps it
-    SHOCKWAVE_MULT: 0.9,
-    // sorcerer: a volley of VOLLEY_COUNT bolts VOLLEY_GAP s apart, each flying at knee height so one jump
-    // clears them all; from phase 2 a meteor on the spot the hero stood on when the windup began
-    VOLLEY_COUNT: 3,
-    VOLLEY_GAP: 0.2,
-    VOLLEY_SPEED: 420,
-    VOLLEY_RANGE: 800,
-    VOLLEY_Y: 30, // a hero higher than this + the projectile radius jumps the bolt
-    VOLLEY_MULT: 0.15,
-    METEOR_CHANCE: 0.4, // in phase 2+, of the sorcerer's attacks
-    METEOR_RADIUS: 120, // hits any hero within this of the target spot, however high he is
-    METEOR_MULT: 2.2,
-    METEOR_WINDUP_MULT: 1.4, // slow enough to walk out of the circle
-    // beast: a leap onto the hero's spot (fixed when the windup starts), troll-style charges from phase 2
-    POUNCE_MIN: 250,
-    POUNCE_MAX: 650,
-    POUNCE_TIME: 0.4, // the leap
-    POUNCE_ARC: 130, // its peak height
-    POUNCE_RADIUS: 100, // hurts any hero within this of the target spot on landing
-    POUNCE_MULT: 1.5,
-    POUNCE_CHANCE: 0.5, // in phase 2+, pounce rather than charge when both reach
+    BOSS_REST_JITTER: 0.5, // added to a boss's cooldown between two attacks, at random
+    BOSS_HOP_TIME: 0.6,
+    BOSS_HOP_PEAK: 90,
   };
+  Object.assign(TUNING, moves.TUNING);
 
-  // How long an attack is telegraphed before it lands.
-  function windupFor(def, attack) {
-    const mult = attack === 'slam' ? TUNING.SLAM_WINDUP_MULT : attack === 'meteor' ? TUNING.METEOR_WINDUP_MULT : 1;
-    return def.windup * mult;
+  const dirTo = (from, to) => (to >= from ? 1 : -1);
+
+  function moveOf(def, id) {
+    const m = def.moves.find((x) => x.id === id);
+    if (!m) throw new Error(`bosses: '${def.id}' has no move '${id}'`);
+    return m;
   }
 
-  function reachOf(e, api) {
-    return api.TUNING.ENEMY_REACH[e.type];
+  // What a freshly spawned boss carries besides an enemy's usual fields.
+  function init(e) {
+    Object.assign(e, { phase: 1, roarUntil: -1, act: null, last: null, hidden: false, hop: null, hopAt: 0 });
   }
 
-  // The swipe every boss shares: hits a grounded hero in front of it, within reach.
-  function melee(b, e, api) {
-    const h = b.hero;
-    const front = (h.x - e.x) * e.facing;
-    if (front >= -api.TUNING.HERO_HALF_W && front <= reachOf(e, api) && h.y < api.body(e.type).h) {
-      api.hurtHero(b, e.damage, e.x);
+  // Starts `id` now: the windup begins and the move marks what it is going to hit.
+  function startMove(b, e, id, api) {
+    const m = moveOf(list.byId(e.type), id);
+    Object.assign(e, { state: 'windup', attack: id, last: id, timer: m.windup, windupTotal: m.windup, hop: null });
+    e.facing = dirTo(e.x, b.hero.x);
+    e.act = { move: id, start: b.time, windup: m.windup, duration: 0 };
+    e.act.duration = moves.TYPES[m.type].start(b, e, m, api);
+    api.emit(b, 'telegraph', e.x, e.y + api.body(e.type).h);
+  }
+
+  // One of the moves that fit the distance and the phase; mostly not the one just used. Null: get closer first.
+  function choose(b, e, def, api) {
+    const dist = Math.abs(b.hero.x - e.x);
+    let open = def.moves.filter((m) => {
+      const type = moves.TYPES[m.type];
+      return (m.minPhase || 1) <= e.phase && !(dist < m.near) && !(dist > m.far) && (!type.can || type.can(b, e, m, api));
+    });
+    if (!open.length) return null;
+    if (open.length > 1 && api.rand(b) < 0.75) open = open.filter((m) => m.id !== e.last);
+    return open[Math.floor(api.rand(b) * open.length)];
+  }
+
+  // ---------- getting about ----------
+
+  function approach(e, x, step) {
+    e.x += Math.abs(x - e.x) <= step ? x - e.x : Math.sign(x - e.x) * step;
+  }
+
+  // An arc through the air to (x1, y1): a jumper's hop, or the eagle soaring over the hero.
+  function arc(b, e, x1, y1, time, peak, api) {
+    const hw = api.body(e.type).hw;
+    e.hop = { x0: e.x, y0: e.y, x1: api.clamp(x1, hw, api.TUNING.ARENA_W - hw), y1, t0: b.time, time, peak };
+  }
+
+  function fly(b, e, mv) {
+    const h = e.hop;
+    const k = Math.min(1, (b.time - h.t0) / h.time);
+    e.x = h.x0 + (h.x1 - h.x0) * k;
+    e.y = h.y0 + (h.y1 - h.y0) * k + h.peak * 4 * k * (1 - k);
+    if (k >= 1) {
+      e.hop = null;
+      e.y = h.y1;
+      e.hopAt = b.time + mv.every;
     }
   }
 
-  function slam(b, e, api) {
-    const h = b.hero;
-    if (Math.abs(h.x - e.x) <= TUNING.SLAM_RADIUS && h.y <= TUNING.SLAM_CLEAR_Y) {
-      api.hurtHero(b, e.damage * TUNING.SLAM_MULT, e.x);
+  // Where a jumper goes next: a platform of his arena now and then; else toward a hero who is far, or past one who is
+  // near (he never just backs away, so a hero with a sword can always get at him).
+  function hop(b, e, mv, api) {
+    const platforms = b.arena ? b.arena.platforms : [];
+    const side = b.hero.x >= e.x ? 1 : -1;
+    let x1 = Math.abs(b.hero.x - e.x) > mv.stand ? e.x + side * mv.leap : b.hero.x + side * 110;
+    let y1 = 0;
+    if (platforms.length && api.rand(b) < 0.4) {
+      const p = platforms[Math.floor(api.rand(b) * platforms.length)];
+      x1 = p.x + p.w / 2;
+      y1 = p.y;
     }
+    arc(b, e, x1, y1, TUNING.BOSS_HOP_TIME, TUNING.BOSS_HOP_PEAK, api);
   }
 
-  // Close: a swipe or the slam (a coin flip once the hero is inside swipe range).
-  function swipeOrSlam(b, e, def, dist, api) {
-    const attack = dist <= reachOf(e, api) * 0.9 && api.rand(b) < 0.5 ? 'melee' : 'slam';
-    api.startAttack(b, e, attack, windupFor(def, attack));
+  function travel(b, e, def, dt, api) {
+    const mv = def.movement;
+    const dist = Math.abs(b.hero.x - e.x);
+    const step = mv.speed * (1 + TUNING.BOSS_SPEED_PER_PHASE * (e.phase - 1)) * dt;
+    e.facing = dirTo(e.x, b.hero.x);
+    if (mv.style === 'walk') {
+      if (dist > mv.stand) approach(e, b.hero.x, step);
+    } else if (mv.style === 'fly') {
+      // glides in, and every few seconds soars over the hero to his other side
+      if (e.hop) fly(b, e, mv);
+      else if (b.time >= e.hopAt) arc(b, e, b.hero.x + (b.hero.x >= e.x ? 1 : -1) * mv.stand, 0, mv.flight, mv.peak, api);
+      else if (dist > mv.stand) approach(e, b.hero.x, step);
+    } else if (mv.style === 'blink') {
+      if (b.time >= e.blinkUntil && (dist < mv.near || dist > mv.stand + 250)) {
+        const hw = api.body(e.type).hw;
+        const room = b.hero.x < api.TUNING.ARENA_W / 2 ? 1 : -1; // to the side with more of the arena
+        const x = api.clamp(b.hero.x + room * mv.stand, hw, api.TUNING.ARENA_W - hw);
+        b.events.push({ type: 'blink', x, y: 0, fromX: e.x });
+        e.x = x;
+        e.blinkUntil = b.time + mv.every;
+      } else if (dist > mv.stand) approach(e, b.hero.x, step);
+    } else if (mv.style === 'hop') {
+      if (e.hop) fly(b, e, mv);
+      else if (b.time >= e.hopAt) hop(b, e, mv, api);
+    } // rooted: stays where he grew
   }
 
-  // A charging boss runs along the ground and hurts the hero it touches once.
-  function chargeTick(b, e, dt, api) {
-    if (e.state !== 'attack' || e.attack !== 'charge') return;
-    const h = b.hero;
-    e.x += e.facing * TUNING.CHARGE_SPEED * dt;
-    if (!e.hitDone && Math.abs(h.x - e.x) <= api.body(e.type).hw + api.TUNING.HERO_HALF_W && h.y < TUNING.CHARGE_HIT_H) {
-      e.hitDone = api.hurtHero(b, e.damage * TUNING.CHARGE_MULT, e.x - e.facing);
-    }
-  }
+  // ---------- the run of a move ----------
 
-  // attacks: what the data row lists (art and tests iterate it). choose: starts an attack for an idle boss whose
-  // cooldown is over; resolve: the blow lands (end of the windup); update: per tick, true = the archetype took over
-  // this tick (the generic windup / attack / walk logic is skipped).
-  const ARCHETYPES = {
-    // phase 1 swipe; phase 2 adds the ground slam; phase 3 adds the charge
-    troll: {
-      attacks: ['melee', 'slam', 'charge'],
-      choose(b, e, def, dist, api) {
-        if (e.phase >= 3 && dist > TUNING.CHARGE_TRIGGER) {
-          api.startAttack(b, e, 'charge', windupFor(def, 'charge'));
-        } else if (e.phase >= 2 && dist <= TUNING.SLAM_TRIGGER) {
-          swipeOrSlam(b, e, def, dist, api);
-        } else if (dist <= reachOf(e, api) * 0.9) {
-          api.startAttack(b, e, 'melee', windupFor(def, 'melee'));
-        }
-      },
-      resolve(b, e, api) {
-        if (e.attack === 'melee') melee(b, e, api);
-        else if (e.attack === 'slam') slam(b, e, api);
-        else if (e.attack === 'charge') e.timer = TUNING.CHARGE_TIME;
-      },
-      update(b, e, dt, api) {
-        chargeTick(b, e, dt, api);
-        return false;
-      },
-    },
-    // slow; the slam from phase 1; from phase 2, when the hero is farther than the slam reaches, a jumpable wave
-    // along the ground each way
-    golem: {
-      attacks: ['melee', 'slam', 'shockwave'],
-      choose(b, e, def, dist, api) {
-        if (e.phase >= 2 && dist > TUNING.SLAM_TRIGGER) {
-          api.startAttack(b, e, 'shockwave', windupFor(def, 'shockwave'));
-        } else if (dist <= TUNING.SLAM_TRIGGER) {
-          swipeOrSlam(b, e, def, dist, api);
-        }
-      },
-      resolve(b, e, api) {
-        if (e.attack === 'melee') melee(b, e, api);
-        else if (e.attack === 'slam') slam(b, e, api);
-        else if (e.attack === 'shockwave') {
-          for (const dir of [-1, 1]) {
-            api.pushEnemyProjectile(b, e, 'shockwave', {
-              y: TUNING.SHOCKWAVE_Y,
-              speed: TUNING.SHOCKWAVE_SPEED,
-              range: TUNING.SHOCKWAVE_RANGE,
-              damage: e.damage * TUNING.SHOCKWAVE_MULT,
-              dir,
-            });
-          }
-        }
-      },
-      update() {
-        return false;
-      },
-    },
-    // keeps its distance (the generic ranged walk): a volley, from phase 2 sometimes a meteor, and from phase 2 it blinks
-    // away from a hero who gets close (the imp's rule)
-    sorcerer: {
-      attacks: ['volley', 'meteor'],
-      choose(b, e, def, dist, api) {
-        if (dist > reachOf(e, api)) return;
-        const meteor = e.phase >= 2 && api.rand(b) < TUNING.METEOR_CHANCE;
-        api.startAttack(b, e, meteor ? 'meteor' : 'volley', windupFor(def, meteor ? 'meteor' : 'volley'));
-        e.targetX = b.hero.x; // where the meteor will land (a volley ignores it)
-      },
-      resolve(b, e, api) {
-        if (e.attack === 'volley') {
-          e.volleyLeft = TUNING.VOLLEY_COUNT;
-          e.volleyAt = b.time; // the first bolt now, the rest every VOLLEY_GAP while the sorcerer stays in 'attack'
-          e.timer = (TUNING.VOLLEY_COUNT - 1) * TUNING.VOLLEY_GAP + api.TUNING.ENEMY_RECOVER;
-        } else if (Math.abs(b.hero.x - e.targetX) <= TUNING.METEOR_RADIUS) {
-          api.hurtHero(b, e.damage * TUNING.METEOR_MULT, e.targetX);
-        }
-        if (e.attack === 'meteor') api.emit(b, 'impact', e.targetX, 0);
-      },
-      update(b, e, dt, api) {
-        if (e.state === 'attack' && e.attack === 'volley' && e.volleyLeft > 0 && b.time >= e.volleyAt) {
-          e.volleyLeft -= 1;
-          e.volleyAt += TUNING.VOLLEY_GAP;
-          api.pushEnemyProjectile(b, e, 'volley', {
-            y: TUNING.VOLLEY_Y,
-            speed: TUNING.VOLLEY_SPEED,
-            range: TUNING.VOLLEY_RANGE,
-            damage: e.damage * TUNING.VOLLEY_MULT,
-            dir: e.facing,
-          });
-        }
-        if (e.state === 'idle' && e.phase >= 2 && Math.abs(b.hero.x - e.x) < api.TUNING.BLINK_TRIGGER && b.time >= e.blinkUntil) {
-          api.blink(b, e);
-          return true;
-        }
-        return false;
-      },
-    },
-    // fast: a bite up close, a pounce onto the hero's spot in between (phase 1), from phase 2 troll-style charges
-    // (a lone one at range or in place of a pounce), in phase 3 each charge followed by a second one back
-    beast: {
-      attacks: ['melee', 'pounce', 'charge'],
-      choose(b, e, def, dist, api) {
-        const charge = () => {
-          api.startAttack(b, e, 'charge', windupFor(def, 'charge'));
-          e.chargesLeft = e.phase >= 3 ? 2 : 1;
-        };
-        if (dist <= reachOf(e, api) * 0.9) {
-          api.startAttack(b, e, 'melee', windupFor(def, 'melee'));
-        } else if (dist >= TUNING.POUNCE_MIN && dist <= TUNING.POUNCE_MAX) {
-          if (e.phase >= 2 && api.rand(b) >= TUNING.POUNCE_CHANCE) charge();
-          else {
-            api.startAttack(b, e, 'pounce', windupFor(def, 'pounce'));
-            e.targetX = b.hero.x;
-          }
-        } else if (e.phase >= 2 && dist > TUNING.POUNCE_MAX) {
-          charge();
-        }
-      },
-      resolve(b, e, api) {
-        if (e.attack === 'melee') melee(b, e, api);
-        else if (e.attack === 'charge') e.timer = TUNING.CHARGE_TIME;
-        else if (e.attack === 'pounce') {
-          e.fromX = e.x;
-          e.timer = TUNING.POUNCE_TIME + api.TUNING.ENEMY_RECOVER; // the leap, then the recovery
-        }
-      },
-      update(b, e, dt, api) {
-        if (e.state !== 'attack') return false;
-        chargeTick(b, e, dt, api);
-        if (e.attack === 'charge' && e.chargesLeft > 1 && e.timer - dt <= 0) {
-          e.chargesLeft = 1; // the second charge, back the way it came, has a telegraph of its own
-          api.startAttack(b, e, 'charge', e.windupTotal);
-          return true;
-        }
-        if (e.attack === 'pounce' && !e.hitDone) {
-          const left = e.timer - api.TUNING.ENEMY_RECOVER - dt; // seconds of leap left after this tick
-          const k = Math.min(1, 1 - left / TUNING.POUNCE_TIME);
-          e.x = e.fromX + (e.targetX - e.fromX) * k;
-          e.y = 4 * TUNING.POUNCE_ARC * k * (1 - k);
-          if (left <= 0) {
-            e.hitDone = true;
-            if (Math.abs(b.hero.x - e.targetX) <= TUNING.POUNCE_RADIUS) api.hurtHero(b, e.damage * TUNING.POUNCE_MULT, e.targetX);
-            api.emit(b, 'impact', e.targetX, 0);
-          }
-        }
-        return false;
-      },
-    },
-  };
-
-  // A boss's archetype is its enemy id; an id without one is a data error.
-  function archetypeOf(type) {
-    const a = ARCHETYPES[type];
-    if (!a) throw new Error(`bosses: no archetype for boss '${type}'`);
-    return a;
-  }
-
-  function choose(b, e, def, dist, api) {
-    archetypeOf(def.id).choose(b, e, def, dist, api);
-  }
-
-  // Called at the end of a windup, once combat has put the boss in its 'attack' state with the recovery timer.
-  function resolve(b, e, api) {
-    archetypeOf(e.type).resolve(b, e, api);
+  function finish(b, e, def, api) {
+    if (moveOf(def, e.act.move).fly) e.hopAt = 0; // after a swoop it soars straight back to the hero
+    e.y = e.act.ty || 0; // a leap onto a platform stays up there
+    Object.assign(e, { state: 'idle', attack: null, act: null, hidden: false });
+    e.cd = def.cooldown + api.rand(b) * TUNING.BOSS_REST_JITTER;
   }
 
   function update(b, e, dt, api) {
-    return archetypeOf(e.type).update(b, e, dt, api);
-  }
-
-  // The boss just entered a new phase (its roar has started): bring in its summons at the edge farthest from the hero.
-  function onPhase(b, e, api) {
-    if (!e.summon) return;
-    const T = api.TUNING;
-    const hero = b.hero;
-    const right = hero.x < T.ARENA_W / 2; // the edge with the most room
-    for (let i = 0; i < e.summon.count; i++) {
-      const hw = api.body(e.summon.enemy).hw;
-      let x = right ? T.ARENA_W - hw - i * (hw * 2 + 10) : hw + i * (hw * 2 + 10);
-      if (Math.abs(x - hero.x) < T.SPAWN_MIN_GAP) x = right ? T.ARENA_W - hw : hw; // cannot happen with a 300 px gap
-      const m = api.spawnEnemy(b, e.summon.enemy, x, undefined, 1);
-      m.minion = true;
+    if (b.time < e.roarUntil) return;
+    const def = list.byId(e.type);
+    if (e.state === 'idle') {
+      travel(b, e, def, dt, api);
+      if (e.cd <= 0 && !e.hop && b.hero.hp > 0) {
+        const m = choose(b, e, def, api);
+        if (m) startMove(b, e, m.id, api);
+      }
+      return;
     }
+    const a = e.act;
+    const m = moveOf(def, a.move);
+    const t = b.time - a.start;
+    if (t >= a.windup - 1e-9) e.state = 'attack';
+    e.timer = e.state === 'windup' ? a.windup - t : a.windup + a.duration - t;
+    const type = moves.TYPES[m.type];
+    if (type.tick && type.tick(b, e, m, api, t) === 'again') return;
+    if (t >= a.windup + a.duration - 1e-9) finish(b, e, def, api);
   }
 
-  SH.bosses = { TUNING, ARCHETYPES, windupFor, choose, resolve, update, onPhase };
+  // The boss just entered a new phase: the attack in progress stops, and the arena is swept clean of marks and shadows.
+  function onPhase(b, e) {
+    Object.assign(e, { state: 'idle', attack: null, act: null, hidden: false, hop: null, y: 0 });
+    e.cd = TUNING.BOSS_ROAR_TIME + 0.5; // a breath after the roar
+    b.hazards = [];
+    for (const d of b.enemies) if (d.decoy) d.state = 'dead';
+  }
+
+  SH.bosses = { TUNING, init, startMove, update, onPhase };
   if (typeof module !== 'undefined') module.exports = SH.bosses;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

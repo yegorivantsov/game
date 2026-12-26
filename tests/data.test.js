@@ -17,36 +17,36 @@ test('boss hp is exactly 6x a normal enemy (troll = 6 x goblin)', () => {
 
 const SPEC_WORLDS = [
   ['Dark Forest', 'Ancient Troll'],
-  ['Sunken Marsh', 'Marsh Snapper'],
+  ['Sunken Marsh', 'Swamp Crocodile'],
   ['Ember Caves', 'Magma Golem'],
   ['Frost Peaks', 'Frost Witch'],
-  ['Golden Dunes', 'Dune Lion'],
-  ['Crystal Mines', 'Crystal Golem'],
-  ['Storm Cliffs', 'Storm Caller'],
-  ['Moonlit Graveyard', 'Grave Troll'],
-  ['Jungle Ruins', 'Thunder Ape'],
-  ['Coral Depths', 'Coral Colossus'],
-  ['Cloud Kingdom', 'Sky Queen'],
+  ['Golden Dunes', 'Sand Scorpion'],
+  ['Crystal Mines', 'Crystal Spider'],
+  ['Storm Cliffs', 'Storm Eagle'],
+  ['Moonlit Graveyard', 'Bone Reaper'],
+  ['Jungle Ruins', 'Temple Ape'],
+  ['Coral Depths', 'Deep Kraken'],
+  ['Cloud Kingdom', 'Sky Dragon'],
   ['Clockwork Tower', 'Clockwork Titan'],
-  ['Bramble Keep', 'Bramble King'],
-  ['Volcano Heart', 'Lava Hound'],
+  ['Bramble Keep', 'Bramble Queen'],
+  ['Volcano Heart', 'Three-headed Hound'],
   ['Shadow Citadel', 'Shadow Lord'],
 ];
 const BOSS_IDS = [
   'troll',
-  'marshSnapper',
+  'swampCrocodile',
   'magmaGolem',
   'frostWitch',
-  'duneLion',
-  'crystalGolem',
-  'stormCaller',
-  'graveTroll',
-  'thunderApe',
-  'coralColossus',
-  'skyQueen',
+  'sandScorpion',
+  'crystalSpider',
+  'stormEagle',
+  'boneReaper',
+  'templeApe',
+  'deepKraken',
+  'skyDragon',
   'clockworkTitan',
-  'brambleKing',
-  'lavaHound',
+  'brambleQueen',
+  'threeHeadedHound',
   'shadowLord',
 ];
 
@@ -140,12 +140,6 @@ test('15 levels, one per world: a map with its objective, ending in that world b
   });
 });
 
-test('every boss row points at a boss archetype in ENEMIES', () => {
-  for (const b of data.BOSSES) {
-    assert.equal(enemy(b.archetype).role, 'boss', b.id);
-  }
-});
-
 test('enemy rows carry a role and the attacks their art and AI must telegraph', () => {
   const rows = Object.fromEntries(data.ENEMIES.map((e) => [e.id, [e.role, e.attacks]]));
   assert.deepEqual(rows, {
@@ -155,10 +149,7 @@ test('enemy rows carry a role and the attacks their art and AI must telegraph', 
     skeleton: ['melee', ['melee']],
     imp: ['ranged', ['ember']],
     bat: ['fast', ['melee']],
-    troll: ['boss', ['melee', 'slam', 'charge']],
-    golem: ['boss', ['melee', 'slam', 'shockwave']],
-    sorcerer: ['boss', ['volley', 'meteor']],
-    beast: ['boss', ['melee', 'pounce', 'charge']],
+    ...Object.fromEntries(data.BOSSES.map((b) => [b.id, ['boss', b.moves.map((m) => m.id)]])),
   });
 });
 
@@ -188,8 +179,8 @@ test('ECONOMY holds the log-linear constants', () => {
 
 test('the boss never attacks back to back: cooldown >= 0.8 s, windup >= 0.4 s', () => {
   for (const b of data.BOSSES) {
-    assert.ok(TUNING.ENEMY_COOLDOWN[b.archetype] >= 0.8, `${b.archetype} cooldown ${TUNING.ENEMY_COOLDOWN[b.archetype]}`);
-    assert.ok(enemy(b.archetype).windup >= 0.4);
+    assert.ok(TUNING.ENEMY_COOLDOWN[b.id] >= 0.8, `${b.id} cooldown ${TUNING.ENEMY_COOLDOWN[b.id]}`);
+    for (const m of b.moves) assert.ok(m.windup >= 0.4, `${b.id}/${m.id} windup ${m.windup}`);
   }
 });
 
@@ -218,68 +209,4 @@ test('every weapon type has an attack cooldown and the new types are melee', () 
   assert.deepEqual([w('dagger').reach, w('spear').reach, w('axe').reach], [50, 105, 65]);
   for (const t of ['dagger', 'spear', 'axe']) assert.equal(w(t).ranged, false);
   assert.equal(w('dagger').name, 'Daggers');
-});
-
-// Each boss row's twists (speed x, cooldown x, summons) as tuned by the balance tasks. The first draft of the spec
-// table named a different set (summons of 2, speed 1.2-1.25 beasts and trolls, cooldown 0.85-0.9); the balance sim
-// could not keep every hero's win rate in band with those, so the spec's world table now lists the set below, which
-// is what the sim approved (hpMult is a pure tuning knob and is only checked against its 0.8-1.25 limit). A boss that
-// nobody tuned would fail the sim, not this test.
-// Keep it equal to the boss column of the world table in docs/superpowers/specs/2026-11-29-fifteen-worlds-design.md.
-const TUNED_TWISTS = {
-  troll: [1.4, 1, null],
-  marshSnapper: [1, 1, null],
-  magmaGolem: [1, 1, null],
-  frostWitch: [1, 1, null],
-  duneLion: [1.075, 1, null],
-  crystalGolem: [1, 1, { enemy: 'bat', count: 1 }],
-  stormCaller: [1, 1, null],
-  graveTroll: [0.9, 1.3, { enemy: 'skeleton', count: 1 }],
-  thunderApe: [1.2, 1, null],
-  coralColossus: [1, 1, { enemy: 'wolf', count: 1 }],
-  skyQueen: [1, 1, { enemy: 'bat', count: 3 }],
-  clockworkTitan: [1, 0.85, null],
-  brambleKing: [0.9, 1, { enemy: 'goblin', count: 1 }],
-  lavaHound: [1, 1, null],
-  shadowLord: [1, 1.4, { enemy: 'imp', count: 1 }],
-};
-
-test('boss rows: twists equal the tuned table, cooldown x mult >= 0.8, hpMult 0.8-1.25, summon is a normal enemy', () => {
-  assert.deepEqual(data.BOSSES.map((b) => b.id), Object.keys(TUNED_TWISTS));
-  const normal = new Set(data.ENEMIES.filter((e) => e.role !== 'boss').map((e) => e.id));
-  for (const b of data.BOSSES) {
-    assert.deepEqual([b.speedMult, b.cooldownMult, b.summon], TUNED_TWISTS[b.id], `${b.id} twists`);
-    assert.ok(b.hpMult >= 0.8 && b.hpMult <= 1.25, `${b.id} hpMult ${b.hpMult}`);
-    assert.ok(TUNING.ENEMY_COOLDOWN[b.archetype] * b.cooldownMult >= 0.8, `${b.id} cooldown`);
-    if (b.summon !== null) {
-      assert.ok(normal.has(b.summon.enemy), `${b.id} summons a normal enemy`);
-      assert.ok(Number.isInteger(b.summon.count) && b.summon.count >= 1 && b.summon.count <= 3, `${b.id} count`);
-    }
-  }
-});
-
-test('the golem is the archetype of worlds 3, 6, 10 and 12', () => {
-  const golems = data.BOSSES.map((b, i) => [b.archetype, i + 1]).filter(([a]) => a === 'golem').map(([, w]) => w);
-  assert.deepEqual(golems, [3, 6, 10, 12]);
-  assert.equal(enemy('golem').hp, 6 * enemy('goblin').hp);
-});
-
-// The spec's boss table, literally: archetype per world.
-const SPEC_ARCHETYPES = [
-  'troll', 'beast', 'golem', 'sorcerer', 'beast', 'golem', 'sorcerer', 'troll',
-  'beast', 'golem', 'sorcerer', 'golem', 'troll', 'beast', 'sorcerer',
-];
-
-test('BOSSES archetypes equal the spec table; every boss archetype has 6x goblin hp and a real cooldown', () => {
-  assert.deepEqual(data.BOSSES.map((b) => b.archetype), SPEC_ARCHETYPES);
-  const bosses = data.ENEMIES.filter((e) => e.role === 'boss');
-  assert.deepEqual(bosses.map((e) => e.id).sort(), ['beast', 'golem', 'sorcerer', 'troll']);
-  for (const e of bosses) {
-    assert.equal(e.hp, 6 * enemy('goblin').hp, `${e.id} hp`);
-    assert.ok(TUNING.ENEMY_COOLDOWN[e.id] >= 0.8, `${e.id} cooldown`);
-  }
-  // the new archetypes need a real cooldown, not the troll's 0.8 floor: their x0.9 / x0.85 twists must stay >= 0.8
-  for (const id of ['sorcerer', 'beast']) assert.ok(TUNING.ENEMY_COOLDOWN[id] >= 0.95, `${id} cooldown`);
-  assert.equal(enemy('sorcerer').ranged, true);
-  assert.ok(enemy('beast').speed >= enemy('troll').speed, 'the beast is at least as fast as the troll');
 });

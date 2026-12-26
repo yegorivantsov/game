@@ -3,7 +3,9 @@
   const SH = (root.SH = root.SH || {});
   const worlds = typeof require !== 'undefined' ? require('./worlds.js') : SH.worlds;
   const levels = typeof require !== 'undefined' ? require('./levels.js') : SH.levels;
-  const { WORLDS, BOSSES } = worlds;
+  const bossList = typeof require !== 'undefined' ? require('./boss_list.js') : SH.bossList;
+  const { WORLDS } = worlds;
+  const { BOSSES } = bossList;
 
   // One level per world: level N is world N's platform climb, then its boss.
   const LEVELS = levels.LEVELS15.map((l) => ({
@@ -119,25 +121,27 @@
     { stat: 'speed', base: 0.05 },
   ];
 
-  // role: the roster slot a normal enemy fills (see worlds.js); attacks: what its art and AI must telegraph.
+  // role: the roster slot a normal enemy fills (see worlds.js), or 'boss'; attacks: what its art and AI must telegraph.
   const ENEMIES = [
     { id: 'goblin', name: 'Goblin', role: 'melee', attacks: ['melee'], hp: 30, damage: 25.25, speed: 190, windup: 0.5 },
     { id: 'wolf', name: 'Wolf', role: 'fast', attacks: ['melee'], hp: 30, damage: 11.5, speed: 310, windup: 0.45 },
     { id: 'mushroom', name: 'Mushroom', role: 'ranged', attacks: ['spore'], hp: 29, damage: 5.5, speed: 55, windup: 0.6, ranged: true },
-    { id: 'troll', name: 'Troll', role: 'boss', attacks: ['melee', 'slam', 'charge'], hp: 180, damage: 4.5, speed: 350, windup: 0.8 },
-    // The golem is slower than the troll and slams from phase 1.
-    { id: 'golem', name: 'Golem', role: 'boss', attacks: ['melee', 'slam', 'shockwave'], hp: 180, damage: 5.2, speed: 240, windup: 0.9 },
-    // The sorcerer keeps its distance (ranged) and its blink and meteor start in phase 2 (bosses.js); the beast is as
-    // fast as the troll and quicker to strike. The sorcerer walks slowly (40 px/s): a melee hero's kill time passes the
-    // 90 s limit above ~55 px/s (100+ s at 200), so it holds its ground and blinks. Its danger is the meteor (hits every hero
-    // alike) more than the volley (hits melee heroes, who stand where the bolts leave), see bosses.js; the windup is long.
-    { id: 'sorcerer', name: 'Sorcerer', role: 'boss', attacks: ['volley', 'meteor'], hp: 180, damage: 5.8, speed: 40, windup: 0.8, ranged: true },
-    { id: 'beast', name: 'Beast', role: 'boss', attacks: ['melee', 'pounce', 'charge'], hp: 180, damage: 5.2, speed: 360, windup: 0.6 },
-    // The new archetypes (worlds 1-5 tuned): the skeleton is a slightly sturdier, slower-hitting,
+    // The skeleton is a slightly sturdier, slower-hitting,
     // longer-reaching goblin; the imp a mushroom that blinks away; the bat a lighter, quicker wolf that hovers.
     { id: 'skeleton', name: 'Skeleton', role: 'melee', attacks: ['melee'], hp: 31.5, damage: 26, speed: 185, windup: 0.6 },
     { id: 'imp', name: 'Imp', role: 'ranged', attacks: ['ember'], hp: 28, damage: 4.5, speed: 60, windup: 0.55, ranged: true, blink: true },
     { id: 'bat', name: 'Bat', role: 'fast', attacks: ['melee'], hp: 28, damage: 8.2, speed: 320, windup: 0.45, flying: true },
+    // the bosses (boss_list.js): six times a goblin's health before their own multiplier
+    ...BOSSES.map((d) => ({
+      id: d.id,
+      name: d.name,
+      role: 'boss',
+      attacks: d.moves.map((m) => m.id),
+      hp: 180,
+      damage: d.damage,
+      speed: d.movement.speed,
+      windup: Math.min(...d.moves.map((m) => m.windup)),
+    })),
   ];
 
   // Log-linear scaling (see docs/superpowers/specs/2026-11-29-fifteen-worlds-design.md): every player upgrade

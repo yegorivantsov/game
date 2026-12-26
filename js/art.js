@@ -10,6 +10,8 @@
   const sprites = typeof require !== 'undefined' ? require('./sprites.js') : SH.sprites;
   const heroArt = typeof require !== 'undefined' ? require('./sprites_heroes.js') : SH.spritesHeroes;
   const levelArt = typeof require !== 'undefined' ? require('./art_platform.js') : SH.artPlatform;
+  const bossArt = typeof require !== 'undefined' ? require('./art_bosses.js') : SH.artBosses;
+  const hazardArt = typeof require !== 'undefined' ? require('./art_hazards.js') : SH.artHazards;
   const { HEROES, RARITIES, ENEMIES, WORLDS, BOSSES } = data;
   const { INK, hash, jit, mix, lerp, clamp, pen, shape, ell, limb, lowerLimb, glow } = draw;
   const T = combat.TUNING;
@@ -39,7 +41,7 @@
 
   // The hue the enemies of a battle are mixed with: a boss wears its own row's tint, everything else the world's.
   function hueOf(e, world) {
-    if (e.phase !== undefined) {
+    if (e.bossId !== undefined) {
       const row = BOSSES.find((x) => x.id === e.bossId);
       return row ? row.tint : null;
     }
@@ -332,28 +334,17 @@
       ell(P, 17, -7, 3.5, 3, '#f2e8ff');
       P.ctx.restore();
     },
-  }, sprites.ENEMY_ART);
+  }, sprites.ENEMY_ART, bossArt.BOSS_ART);
 
-  // Telegraph: the ground zone the coming blow covers, drawn under the enemy (world space).
+  // Telegraph of an ordinary enemy: the ground zone the coming blow covers, drawn under him (world space). A boss's
+  // warnings are the boxes of b.hazards (art_hazards.js).
   function drawWarning(ctx, e, def, t) {
-    const hw = T.ENEMY_BODY[e.type].hw;
     const prog = clamp(1 - e.timer / (e.windupTotal || def.windup), 0, 1);
-    const spot = { meteor: T.METEOR_RADIUS, pounce: T.POUNCE_RADIUS }[e.attack]; // hits a circle around a fixed target
     let x0;
     let x1;
     let y0 = 0;
     let top = T.ENEMY_BODY[e.type].h;
-    if (spot) {
-      [x0, x1, top] = [e.targetX - spot, e.targetX + spot, e.attack === 'meteor' ? 200 : 64];
-    } else if (e.attack === 'slam') {
-      [x0, x1, top] = [e.x - T.SLAM_RADIUS, e.x + T.SLAM_RADIUS, 40];
-    } else if (e.attack === 'charge') {
-      [x0, x1, top] = [e.x, e.x + e.facing * (T.CHARGE_SPEED * T.CHARGE_TIME + hw), T.CHARGE_HIT_H];
-    } else if (e.attack === 'shockwave') {
-      [x0, x1, y0, top] = [e.x - T.SHOCKWAVE_RANGE, e.x + T.SHOCKWAVE_RANGE, 0, T.SHOCKWAVE_Y + T.PROJ_RADIUS * 2];
-    } else if (e.attack === 'volley') {
-      [x0, x1, y0, top] = [e.x, e.x + e.facing * T.VOLLEY_RANGE, 0, T.VOLLEY_Y + T.PROJ_RADIUS * 2];
-    } else if (def.ranged) {
+    if (def.ranged) {
       [x0, x1, y0, top] = [e.x, e.x + e.facing * T.ENEMY_SHOT[e.attack].range, 16, 28];
     } else {
       [x0, x1] = [e.x - e.facing * T.HERO_HALF_W, e.x + e.facing * T.ENEMY_REACH[e.type]];
@@ -369,13 +360,6 @@
     ctx.setLineDash([10, 8]);
     ctx.strokeRect(lo, GROUND_Y - y0 - top, w, top - y0);
     ctx.setLineDash([]);
-    if (e.attack === 'pounce') sprites.leapArc(ctx, e.x, e.targetX, GROUND_Y, T.POUNCE_ARC);
-    if (e.attack === 'meteor') {
-      ctx.save();
-      ctx.translate(e.targetX, GROUND_Y);
-      sprites.meteorFall(ctx, prog);
-      ctx.restore();
-    }
   }
 
   function drawBadge(ctx, x, y, t) {
@@ -399,6 +383,7 @@
   }
 
   function drawEnemy(ctx, b, e, t) {
+    if (e.hidden) return; // burrowed, dived or gone up out of sight: only his mark shows
     const def = ENEMIES.find((x) => x.id === e.type);
     const bd = T.ENEMY_BODY[e.type];
     const boss = e.phase !== undefined;
@@ -406,13 +391,13 @@
     const roar = boss && b.time < e.roarUntil ? 1 : 0;
     const a = {
       wind: winding ? clamp(1 - e.timer / (e.windupTotal || def.windup), 0, 1) : 0,
-      strike: e.state === 'attack' ? clamp(e.timer / (e.attack === 'charge' ? T.CHARGE_TIME : T.ENEMY_RECOVER), 0, 1) : 0,
+      strike: e.state === 'attack' ? clamp(e.timer / ((e.act && e.act.duration) || T.ENEMY_RECOVER), 0, 1) : 0,
       walk: e.state === 'idle' && !roar,
       ph: e.x * 0.08,
       roar,
     };
     const lift = b.map ? e.y : 0; // a level enemy's floor; in the arena a leaping beast's warnings stay on the ground
-    if (winding) {
+    if (winding && !boss && !e.decoy) {
       ctx.save();
       ctx.translate(0, -lift);
       drawWarning(ctx, e, def, t);
@@ -442,15 +427,16 @@
         ctx.stroke();
       }
     }
-    if (e.hp < e.maxHp || boss) {
-      const w = boss ? 120 : 46;
-      const y = GROUND_Y - e.y - bd.h - (boss ? 34 : 16);
+    const big = boss || !!e.decoy; // a shadow wears the same bar as its boss
+    if (e.hp < e.maxHp || big) {
+      const w = big ? 120 : 46;
+      const y = GROUND_Y - e.y - bd.h - (big ? 34 : 16);
       ctx.fillStyle = INK;
       ctx.fillRect(e.x - w / 2 - 2, y - 2, w + 4, 9);
       ctx.fillStyle = '#e04040';
       ctx.fillRect(e.x - w / 2, y, w * clamp(e.hp / e.maxHp, 0, 1), 5);
     }
-    if (winding) drawBadge(ctx, e.x, GROUND_Y - e.y - bd.h - (boss ? 62 : 40), t);
+    if (winding) drawBadge(ctx, e.x, GROUND_Y - e.y - bd.h - (big ? 62 : 40), t);
   }
 
   // ---------- projectiles ----------
@@ -515,7 +501,7 @@
       amp += a * (1 - (t - f.t0) / d > 0 ? 1 - (t - f.t0) / d : 0);
     }
     for (const e of b.enemies) {
-      if (e.state === 'attack' && e.attack === 'slam') amp += 12 * clamp(e.timer / T.ENEMY_RECOVER, 0, 1);
+      if (e.state === 'attack' && e.attack === 'clubSlam') amp += 12 * clamp(e.timer / T.ENEMY_RECOVER, 0, 1);
     }
     amp = Math.min(amp, 14);
     return [Math.sin(t * 90) * amp, Math.cos(t * 77) * amp];
@@ -599,10 +585,12 @@
     } else {
       drawScenery(ctx, b.world, camera.x, t);
       ctx.translate(parallaxOffset(camera.x, 2), 0); // from here on: world x, ground at GROUND_Y
+      hazardArt.drawHazards(ctx, b, t, GROUND_Y, paletteOf(b.world), 'under');
     }
     for (const e of b.enemies) if (e.state !== 'dead') drawEnemy(ctx, b, e, t);
     drawHero(ctx, b, t, skin === undefined ? null : skin);
     for (const p of b.projectiles) drawProjectile(ctx, p, t);
+    if (!b.map) hazardArt.drawHazards(ctx, b, t, GROUND_Y, paletteOf(b.world), 'over');
     for (const f of fx.list) drawFx(ctx, f, t);
     ctx.restore();
     drawOverlay(ctx);
