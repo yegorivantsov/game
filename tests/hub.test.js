@@ -116,3 +116,33 @@ test('the level card says what to do, the boss card names the boss', () => {
   assert.match(boss, /Magma Golem/);
   assert.match(boss, /\+12 coins/);
 });
+
+test('a level whose climb is done says "Back to the boss" on the map and on its card', () => {
+  const app = appFor(7, 3);
+  app.climbed = { 3: true };
+  const map = hub.build(app);
+  assert.equal(map.items.find((it) => it.id === 'play').label, 'Back to the boss');
+  assert.match(words(app), /climb is done/i);
+  app.sel.level = 4;
+  assert.equal(hub.build(app).items.find((it) => it.id === 'play').label, 'Play level 4');
+  app.screen = 'card';
+  app.card = { levelIndex: 3, t0: 9, phase: 'boss', coins: 0, again: true };
+  const card = words(app);
+  assert.match(card, /Back to the boss!/);
+  assert.doesNotMatch(card, /door is open|coins from the climb/);
+});
+
+test('the defeat screen: the way back to the boss, and a tip that fits what the player has', () => {
+  const app = appFor(1, 1);
+  app.screen = 'result';
+  app.result = { won: false, levelIndex: 1, deaths: 1, t0: 0 };
+  const fresh = words(app);
+  assert.match(fresh, /Play on the map goes right back to the boss/);
+  assert.doesNotMatch(fresh, /replay|spend your coins/i, 'nothing to replay or buy yet');
+  assert.match(fresh, /flashes red/);
+  app.save.coins = 5000;
+  assert.match(words(app), /spend your coins/i);
+  assert.doesNotMatch(words(app), /replay/i);
+  app.save.progress.highestLevel = 2;
+  assert.match(words(app), /replay levels/i);
+});

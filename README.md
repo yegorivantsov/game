@@ -28,8 +28,9 @@
   Что делать, написано вверху экрана; жёлтая стрелка показывает, куда идти.
 - По пути есть сквозные платформы (снизу запрыгнуть, вниз + пробел спрыгнуть), осыпающиеся и движущиеся платформы, лифт, лёд, пружины,
   шипы, вода и лава, монеты и флажки. Проиграть на подъёме нельзя: герой возвращается к последнему флажку.
-- За дверью ждёт босс; герой начинает бой с полным здоровьем. После поражения кнопка «Try again» начинает сразу с босса
-  (если вместо этого выйти на карту, уровень придётся пройти заново). После поражений босс бьёт слабее.
+- За дверью ждёт босс; герой начинает бой с полным здоровьем. После поражения кнопка «Try again» начинает сразу с босса,
+  и кнопка на карте («Back to the boss») тоже: можно сначала улучшить героя в хабе. Это помнится, пока открыта страница игры;
+  после перезагрузки уровень нужно пройти заново. После поражений босс бьёт слабее.
 - Уровень N+1 открывается, когда побеждён босс уровня N. За победу: монеты, сундук с вещью за подъём и оружие своего типа за босса, не хуже
   гарантированной редкости (Rare на уровнях 1-3, дальше на ступень выше каждые 3 уровня, не выше Mythic). Монеты, собранные на уровне,
   добавляются, когда герой входит в дверь.
@@ -61,7 +62,7 @@
 Прогресс хранится в браузере (`localStorage`, ключ `shardHeroes.save`). Если очистить данные сайта, прогресс сбросится.
 Формат сохранения: версия 3. Старое сохранение открывается с сообщением об обновлении: монеты, герои, оружие, камни и облики сохраняются.
 Из версии 2 (75 уровней) открыт уровень того мира, до которого вы дошли; из версии 1 (демо) игра начинается с уровня 1. Исходная строка
-старого сохранения кладётся в `shardHeroes.save.backup` (а если там уже лежит другая копия, то в `shardHeroes.save.backup.v1` или `.v2`).
+старого сохранения кладётся в `shardHeroes.save.backup` (а если там уже лежит другая копия, то в `shardHeroes.save.backup.v1` или `.v2`, дальше `.v2.2`, `.v2.3`).
 Так же поступают с повреждённым или нечитаемым сохранением (его заменяет новое): старая копия сначала кладётся в `shardHeroes.save.backup`
 (существующая копия не затирается). Запись начинается только после первого действия игрока.
 
@@ -142,7 +143,8 @@ no build step). It is a demo of a bigger game: 15 platform levels, 15 bosses, 6 
 lever (J) or collect three crystals; the top of the screen says which, and a yellow arrow shows the way. On the way there are one-way
 platforms (jump up through them, Down + Space to drop), crumbling and moving platforms, lifts, ice, springs, spikes, water and lava, coins and
 flags. The climb cannot be lost: the hero goes back to the last flag. The boss fight starts at full health; after a defeat "Try again" starts
-right at the boss (going back to the map instead means climbing again), and the boss hits softer. Beating the boss of level N opens level
+right at the boss, and so does the map's button ("Back to the boss"), so you can upgrade in the hub first; this is remembered while the page
+stays open (after a reload the level is climbed again). The boss hits softer after each defeat. Beating the boss of level N opens level
 N+1 and pays coins, a chest item for the climb and a weapon of the selected hero's own type, at least the level's rarity floor (Rare on levels
 1-3, one step up every 3 levels, capped at Mythic). Coins picked up on the way are added when the hero goes through the door. Beating the
 Shadow Lord on level 15 shows "The End". **Replaying open levels** is the way to keep up: buy chests and upgrade the hero and weapon
@@ -168,7 +170,7 @@ Menus: arrows + Enter, or click. Key codes are used, so any keyboard layout work
 **Progress** is saved in the browser (`localStorage`, key `shardHeroes.save`, save version 3); clearing site data resets it. An older
 save is upgraded when the game opens, with a notice: coins, heroes, weapons, stones and skins are kept. A version 2 save (75 levels) opens
 the level of the world you had reached; a version 1 demo save starts at level 1. The original string is kept under
-`shardHeroes.save.backup` (or `.backup.v1` / `.backup.v2` when another copy is already there). A damaged or unreadable save that gets
+`shardHeroes.save.backup` (or `.backup.v1` / `.backup.v2`, then `.v2.2`, `.v2.3`, when other copies are already there). A damaged or unreadable save that gets
 replaced is backed up the same way. Nothing is written until the first player action.
 
 **Tests:** `npm test` (unit tests), `npm run sim -- --check` (boss balance, under a minute) and `npm run e2e` (optional, not needed to play;

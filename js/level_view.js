@@ -6,6 +6,7 @@
   const SH = (root.SH = root.SH || {});
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
 
+  const TILE = 64;
   const W = 1280;
   const H = 720;
   const FEET = 260; // where the hero's feet rest, up from the bottom of the screen
@@ -60,7 +61,21 @@
     return o.held < 3 ? `Find the crystals  ${o.held}/3` : 'Take the crystals to the door  3/3';
   }
 
-  // The thing to go to next -> {x, y}: its middle. The button or lever, the nearest crystal left, then the door.
+  // A lever lies below a lift: from higher than any jump off the floor it is on, the way there is the lift, not the rock
+  // in between. -> where to point meanwhile, or null when the lever itself will do.
+  function liftWay(b, lever) {
+    const h = b.hero;
+    for (const p of b.map.platforms) {
+      if (p.kind !== 'lift') continue;
+      const low = Math.min(p.homeY, p.endY);
+      if (Math.abs(low - lever.y) >= TILE || h.y <= low + 3 * TILE) continue;
+      return { x: p.x + p.w / 2, y: (h.ride === p.id ? low : p.y) + 32 }; // aboard: down the shaft
+    }
+    return null;
+  }
+
+  // The thing to go to next -> {x, y}: its middle. The button or lever (or the lift down to it), the nearest crystal
+  // left, then the door.
   function objectiveTarget(b) {
     const { objects } = b.map;
     const o = b.objective;
@@ -70,6 +85,8 @@
       const kind = o.type === 'crystals' ? 'crystal' : o.type;
       const left = objects.filter((p) => p.kind === kind && !p.used);
       goal = left.sort((p, q) => distance(p) - distance(q))[0] || null;
+      const way = goal && kind === 'lever' ? liftWay(b, goal) : null;
+      if (way) return way;
     }
     const at = goal || objects.find((p) => p.kind === 'door');
     return { x: at.x, y: at.y + (at.kind === 'door' ? 64 : 32) };

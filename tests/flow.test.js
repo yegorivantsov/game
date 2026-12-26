@@ -453,6 +453,12 @@ test('backupSlot: the usual key, or a second one when it already holds something
   assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup', 'already stored');
   map.set('k.backup', '{v1}');
   assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup.v2', 'the older backup is left alone');
+  map.set('k.backup.v2', '{another v2}');
+  assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup.v2.2', 'both taken: the next free one');
+  map.set('k.backup.v2.2', '{a third}');
+  assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup.v2.3');
+  map.set('k.backup.v2.3', '{v2}');
+  assert.equal(flow.backupSlot(storage, 'k.backup', '{v2}', 2), 'k.backup.v2.3', 'already stored there');
   assert.equal(flow.backupSlot(null, 'k.backup', '{v2}', 2), 'k.backup');
   const broken = {
     getItem: () => {

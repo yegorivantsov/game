@@ -2,6 +2,8 @@
 // A play-through of a level's climb as the key inputs of every simulation step, found with the real engine: a breadth-first
 // search over tools/reach.js's everyday moves until the hero walks through the open door. Each move starts exactly where
 // the one before it ended, so feeding these inputs to the game replays the climb frame by frame. Enemies are left out.
+// Only for maps without lifts or other moving state: it has no move that waits for a platform, and it tells places apart
+// by the hero's position and the objective alone. It returns null for levels that need a lift or a mover.
 const combat = require('../../js/combat.js');
 const reach = require('../../tools/reach.js');
 

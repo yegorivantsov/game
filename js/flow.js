@@ -142,12 +142,19 @@
     }
   }
 
-  // The key to back `raw` up under: the usual one, or (when that already holds an older save) one named for this
-  // save's version, so no earlier backup is lost and this save is still kept.
+  // The key to back `raw` up under: the usual one, or (when that holds another save) one named for this save's version,
+  // numbered .2, .3, ... until a free one, so no earlier backup is lost and this save is still kept.
   function backupSlot(storage, key, raw, version) {
     try {
-      const there = storage.getItem(key);
-      return there === null || there === raw ? key : `${key}.${version === null ? 'damaged' : `v${version}`}`;
+      const free = (k) => {
+        const there = storage.getItem(k);
+        return there === null || there === raw;
+      };
+      if (free(key)) return key;
+      const named = `${key}.${version === null ? 'damaged' : `v${version}`}`;
+      let slot = named;
+      for (let n = 2; !free(slot); n++) slot = `${named}.${n}`;
+      return slot;
     } catch (e) {
       return key; // unreadable storage: backupStored then reports the failure
     }

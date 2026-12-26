@@ -270,3 +270,70 @@ test('a blurred window holds the title card; focus resumes its timer; a click st
   b.A.holdCard(); // no card: harmless
   b.A.releaseCard();
 });
+
+test('a beaten climb is remembered: after a defeat and the hub, Play goes back to the boss, not up the level again', () => {
+  const { app, A } = setup(3);
+  app.sel.level = 3;
+  throughTheDoor(app, A, 3, 5);
+  A.act('cardgo');
+  app.battle.status = 'lost';
+  A.finishBattle();
+  A.act('hub');
+  const coins = app.save.coins;
+  const owned = JSON.stringify([app.save.weapons, app.save.stones, app.save.skins]);
+  A.act('play');
+  assert.deepEqual([app.screen, app.card.levelIndex, app.card.phase, app.card.again], ['card', 3, 'boss', true]);
+  A.back();
+  assert.equal(app.screen, 'hub', 'nothing is lost by leaving this card, so Escape works');
+  A.act('play');
+  A.act('cardgo');
+  assert.equal(app.battle.map, undefined, 'the arena, not the climb');
+  A.act('quit'); // from the boss pause
+  A.act('play');
+  assert.deepEqual([app.card.phase, app.card.again], ['boss', true], 'quitting the boss keeps the climb too');
+  assert.equal(app.save.coins, coins, 'nothing is paid twice');
+  assert.equal(JSON.stringify([app.save.weapons, app.save.stones, app.save.skins]), owned, 'no chest without a win');
+
+  A.act('cardgo');
+  app.battle.status = 'won';
+  A.finishBattle();
+  A.act('hub');
+  app.sel.level = 3;
+  A.act('play');
+  assert.equal(app.card.phase, 'climb', 'after the win a replay climbs again');
+});
+
+test('only the level whose climb is done is skipped', () => {
+  const { app, A } = setup(3);
+  throughTheDoor(app, A, 3, 0);
+  app.screen = 'hub';
+  A.startBattle(2);
+  assert.equal(app.card.phase, 'climb');
+});
+
+test('a card opened while the window is away waits for focus, however it was opened', () => {
+  const { app, A } = setup(3);
+  A.startBattle(3);
+  A.act('cardgo');
+  A.holdCard(); // focus lost during the door delay, when there is no card yet
+  app.battle.status = 'through';
+  app.clock = 20;
+  A.finishBattle();
+  app.clock = 20 + flow.CARD_TIME + 30;
+  A.tick();
+  assert.equal(app.screen, 'card', 'the boss fight does not start unseen');
+  A.releaseCard();
+  app.clock += flow.CARD_TIME - 0.1;
+  A.tick();
+  assert.equal(app.screen, 'card', 'the whole card time is still to come');
+  app.clock += 0.2;
+  A.tick();
+  assert.equal(app.screen, 'battle');
+  // and once the window is back, later cards are not held
+  app.battle = null;
+  app.screen = 'hub';
+  A.startBattle(2);
+  app.clock += flow.CARD_TIME;
+  A.tick();
+  assert.equal(app.screen, 'battle');
+});

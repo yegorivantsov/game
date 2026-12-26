@@ -5,12 +5,30 @@
   const SH = (root.SH = root.SH || {});
   const platform = typeof require !== 'undefined' ? require('./platform.js') : SH.platform;
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
+  const { WORLDS } = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const { INK, hash, glow } = draw;
   const { TILE, TUNING } = platform;
 
   const W = 1280;
   const H = 720;
   const LAVA_WORLDS = [3, 14]; // the liquid is lava there, water elsewhere
+
+  const SPIKES = { tip: '#e8ecf4', base: '#e04848' };
+  const LAVA = { body: '#ff6a1a', crest: '#ffe27a' };
+  const WATER = { body: '#2a86d8', crest: '#c8f4ff' };
+  // The top strip of safe ground is the world's grass colour, except where that looks like a hazard of the world.
+  const SAFE_GROUND = {
+    3: '#8c8c9c', // grey stone, not lava orange
+    4: '#7aa08c', // frosted pine, not spike white
+    5: '#8a9a3a', // dry scrub
+    6: '#b070e8', // violet crystal, not water blue
+    8: '#8aa060', // grave moss
+    12: '#70a060', // verdigris
+    14: '#9a8c92', // ash, not lava yellow
+  };
+  const groundCap = (world) => SAFE_GROUND[world] || WORLDS[world - 1].palette.grass;
+  const liquidOf = (world) => (LAVA_WORLDS.includes(world) ? LAVA : WATER);
+  const hazardColours = (world) => [liquidOf(world).body, liquidOf(world).crest, SPIKES.tip, SPIKES.base];
 
   function box(ctx, x, y, w, h, fill, line = 3) {
     ctx.fillStyle = fill;
@@ -61,7 +79,7 @@
       ctx.fillStyle = 'rgba(0,0,0,0.25)';
       ctx.fillRect(x + 8 + hash(o.tx, o.ty) * 30, y + 22 + hash(o.ty, o.tx) * 24, 14, 8);
       if (o.above !== '#') {
-        ctx.fillStyle = o.pal.grass;
+        ctx.fillStyle = groundCap(o.world);
         ctx.fillRect(x, y, TILE, 14);
         stroke(ctx, [[x, y + 1], [x + TILE, y + 1]], INK, 3);
       }
@@ -84,17 +102,17 @@
       const base = y + TILE;
       for (let i = 0; i < 3; i++) {
         const left = x + (i * TILE) / 3;
-        poly(ctx, [[left, base], [left + TILE / 6, base - TUNING.SPIKE_H], [left + TILE / 3, base]], '#e8ecf4', 2);
+        poly(ctx, [[left, base], [left + TILE / 6, base - TUNING.SPIKE_H], [left + TILE / 3, base]], SPIKES.tip, 2);
       }
-      ctx.fillStyle = '#e04848';
+      ctx.fillStyle = SPIKES.base;
       ctx.fillRect(x, base - 5, TILE, 5);
     },
     w(ctx, x, y, o) {
-      const lava = LAVA_WORLDS.includes(o.world);
+      const liquid = liquidOf(o.world);
       const top = y + TILE - TUNING.LIQUID_H;
       const wave = (dx) => top + Math.sin(o.t * 3 + (x + dx) / 20) * 4;
-      poly(ctx, [[x, wave(0)], [x + 16, wave(16)], [x + 32, wave(32)], [x + 48, wave(48)], [x + TILE, wave(TILE)], [x + TILE, y + TILE], [x, y + TILE]], lava ? '#ff6a1a' : '#2a86d8', 0.5);
-      stroke(ctx, [[x, wave(0)], [x + 16, wave(16)], [x + 32, wave(32)], [x + 48, wave(48)], [x + TILE, wave(TILE)]], lava ? '#ffe27a' : '#c8f4ff', 5);
+      poly(ctx, [[x, wave(0)], [x + 16, wave(16)], [x + 32, wave(32)], [x + 48, wave(48)], [x + TILE, wave(TILE)], [x + TILE, y + TILE], [x, y + TILE]], liquid.body, 0.5);
+      stroke(ctx, [[x, wave(0)], [x + 16, wave(16)], [x + 32, wave(32)], [x + 48, wave(48)], [x + TILE, wave(TILE)]], liquid.crest, 5);
     },
   };
 
@@ -237,6 +255,6 @@
     }
   }
 
-  SH.artPlatform = { drawLevel };
+  SH.artPlatform = { drawLevel, groundCap, hazardColours };
   if (typeof module !== 'undefined') module.exports = SH.artPlatform;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

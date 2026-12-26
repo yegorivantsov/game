@@ -103,7 +103,9 @@
     const lv = flow.levelDef(app.sel.level) || flow.levelDef(1);
     for (let i = 1; i <= flow.lastLevel(); i++) items.push(levelTile(app, flow.levelDef(i)));
     const playWhy = `Beat level ${lv.index - 1} first`;
-    items.push(button('play', 940, 536, 260, 84, `Play level ${lv.index}`, flow.isLevelUnlocked(s, lv.index), playWhy));
+    const climbed = !!(app.climbed && app.climbed[lv.index]);
+    const playLabel = climbed ? 'Back to the boss' : `Play level ${lv.index}`;
+    items.push(button('play', 940, 536, 260, 84, playLabel, flow.isLevelUnlocked(s, lv.index), playWhy));
     const deaths = flow.deathsOn(s, lv.index);
     const mercy = Math.round((1 - rules.mercyMultiplier(deaths)) * 100);
     const recommended = rules.recommendedHeroLevel(lv.world);
@@ -111,7 +113,10 @@
     const decor = (ctx) => {
       text(ctx, `Level ${lv.index}: ${flow.worldName(lv.world)}`, 80, 494, { size: 30, color: C.gold, maxW: 820 });
       if (s.progress.complete) text(ctx, 'Crown: you cleared all 15 levels!', 1200, 494, { size: 20, align: 'right', color: C.gold, outline: false });
-      text(ctx, `Climb: ${GOAL_NAMES[lv.objective]}, reach the door, then beat the ${flow.bossName(lv.index)}.`, 80, 532, { size: 22, maxW: 840 });
+      const goal = climbed
+        ? `Your climb is done: Play goes right back to the ${flow.bossName(lv.index)}.`
+        : `Climb: ${GOAL_NAMES[lv.objective]}, reach the door, then beat the ${flow.bossName(lv.index)}.`;
+      text(ctx, goal, 80, 532, { size: 22, maxW: 840 });
       const prize = `a chest and a weapon (${RARITIES[rules.bossMinRarity(lv.world)].name} or better)`;
       text(ctx, `Reward: ${coinsText(rules.worldReward(lv.world))}, ${prize}`, 80, 564, { size: 21, color: C.good, maxW: 840 });
       const heroNow = heroLevel(s, s.selectedHero);

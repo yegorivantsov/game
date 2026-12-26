@@ -28,6 +28,9 @@
   function create(env) {
     const { app, go, toast, persist, freshStart, audio } = env;
     const rng = env.rng || Math.random;
+    let away = false; // the window has no focus
+    // The levels whose climb is done but whose boss still stands, for this session only: Play goes back to the boss.
+    app.climbed = app.climbed || {};
 
     // ---------- selection ----------
 
@@ -66,17 +69,19 @@
       go('battle');
     }
 
+    // A card opened while the window is away (blurred during the door delay) starts out held.
     function showCard(card) {
       app.card = Object.assign(card, { t0: app.clock });
+      if (away) app.card.held = app.clock;
       go('card');
     }
 
-    // A level opens with its title card (it starts the climb by itself: see tick). `phase` 'boss' (a retry) goes
-    // straight to the boss.
+    // A level opens with its title card (it starts the climb by itself: see tick), or with the boss card when its climb
+    // is already done. `phase` 'boss' (a retry) goes straight to the boss.
     function startBattle(levelIndex, phase) {
       if (!flow.canStart(app.save, levelIndex)) return toast(WHY.locked, false);
       if (phase === 'boss') return beginBattle(levelIndex, phase);
-      showCard({ levelIndex, phase: 'climb' });
+      showCard(app.climbed[levelIndex] ? { levelIndex, phase: 'boss', coins: 0, again: true } : { levelIndex, phase: 'climb' });
     }
 
     function finishBattle() {
@@ -87,9 +92,11 @@
         // Through the door: the climb's coins are safe now, and the boss comes next.
         const r = economy.grantPickedCoins(app.save, levelIndex, b.coinsPicked);
         persist();
+        app.climbed[levelIndex] = true;
         return showCard({ levelIndex, phase: 'boss', coins: r.ok ? r.coins : 0 });
       }
       if (b.status === 'won') {
+        delete app.climbed[levelIndex]; // a replay climbs again
         const r = economy.grantLevelReward(app.save, levelIndex, rng);
         persist();
         if (!r.ok) {
@@ -238,7 +245,8 @@
         case 'hub':
           return go('title');
         case 'card':
-          if (app.card && app.card.phase === 'boss') return; // leaving here would throw the climb away
+          // Right after the climb there is no way out of this card; opened from the map again, leaving loses nothing.
+          if (app.card && app.card.phase === 'boss' && !app.card.again) return;
           app.card = null;
           return go('hub');
         case 'result':
@@ -253,7 +261,7 @@
     function tick() {
       if (app.screen === 'card') {
         if (!app.card) return go('hub');
-        if (app.card.held) return; // the window lost focus: the card waits (a click or Enter still starts it)
+        if (app.card.held !== undefined) return; // the window lost focus: the card waits (a click or Enter still starts it)
         if (app.clock - app.card.t0 >= flow.CARD_TIME - 1e-9) beginBattle(app.card.levelIndex, app.card.phase);
       } else if (app.screen === 'result' || app.screen === 'reveal') {
         const holder = app.screen === 'result' ? app.result : app.reveal;
@@ -270,11 +278,13 @@
 
     // The window lost focus: freeze the title card's timer. On focus it continues with the time it had left.
     function holdCard() {
-      if (app.card && !app.card.held) app.card.held = app.clock;
+      away = true;
+      if (app.card && app.card.held === undefined) app.card.held = app.clock;
     }
 
     function releaseCard() {
-      if (app.card && app.card.held) {
+      away = false;
+      if (app.card && app.card.held !== undefined) {
         app.card.t0 += app.clock - app.card.held;
         delete app.card.held;
       }

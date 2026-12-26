@@ -250,6 +250,23 @@ async function scenarioLevelOne(browser) {
     return { map: !!b.map, boss: b.enemies[0].bossId, full: b.hero.hp === b.hero.maxHp };
   });
   check(!arena.map && arena.boss === 'troll' && arena.full, `the boss fight should be the arena at full health ${JSON.stringify(arena)}`);
+  // Lose once, go to the map: the climb is kept and Play goes back to the boss.
+  await page.evaluate(() => (window.SH.app.battle.status = 'lost'));
+  await waitScreen(page, 'result');
+  await sleep(1000);
+  await shot(page, '27b-boss-defeat');
+  await clickItem(page, 'hub');
+  await waitScreen(page, 'hub');
+  await sleep(300);
+  await shot(page, '27c-back-to-the-boss');
+  const label = await page.evaluate(() => window.SH.screens.build(window.SH.app).items.find((i) => i.id === 'play').label);
+  check(label === 'Back to the boss', `the map should offer the boss again, not "${label}"`);
+  await clickItem(page, 'play');
+  await waitScreen(page, 'card');
+  await sleep(600);
+  await shot(page, '27d-boss-card-again');
+  await waitScreen(page, 'battle');
+  check(await page.evaluate(() => !window.SH.app.battle.map), 'Play should go back to the arena, not the climb');
   await page.evaluate(() => (window.SH.app.battle.enemies[0].hp = 0)); // fell it: the engine wins the fight itself
   await waitScreen(page, 'result');
   await waitItem(page, 'next');

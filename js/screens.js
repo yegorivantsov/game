@@ -22,11 +22,21 @@
   const KIND_NAMES = { weapon: 'New weapon', stone: 'New stone', skin: 'New skin' };
   const heroLevel = (s, id) => (s.heroes[id] && s.heroes[id].level) || 0;
   const BOSS_TIP = 'Tip: replay levels for coins and chests, then upgrade your hero and weapon in the hub.';
+  const SPEND_TIP = 'Tip: spend your coins on your hero or weapon in the hub.';
+  const DODGE_TIP = 'Tip: when the boss flashes red, jump or dash out of the way.';
   const CHEST_SCALE = 1.35;
   const heroNow = (s) => heroLevel(s, s.selectedHero);
   const CHEST_Y = 510; // where the opening chest sits on the result / reveal screens
   const CELEBRATE_LIFT = 24; // a world / end result lifts the chest so its "complete" line below does not overlap it
   const ease = (k) => 1 - Math.pow(1 - Math.min(1, Math.max(0, k)), 3);
+
+  // What helps against a boss, given what the player has: something to replay, something to buy, or only his own moves.
+  function bossTip(s) {
+    if (s.progress.highestLevel > 1 || s.progress.complete) return BOSS_TIP;
+    const weapon = s.weapons.find((w) => w.uid === s.equippedWeapon);
+    const buys = (level, kind) => level < rules.MAX_LEVEL && s.coins >= rules.upgradeCost(level, kind);
+    return buys(heroNow(s), 'hero') || (weapon && buys(weapon.level || 0, 'weapon')) ? SPEND_TIP : DODGE_TIP;
+  }
 
   // ---------- title / hero select ----------
 
@@ -269,13 +279,13 @@
         text(ctx, `Level ${lv.index}, the ${flow.bossName(lv.index)}: attempt ${r.deaths}`, W / 2, 230, { size: 28, align: 'center' });
         const soft = Math.round((1 - rules.mercyMultiplier(r.deaths)) * 100);
         text(ctx, soft > 0 ? `Next try: enemies hit ${soft}% softer.` : 'Enemies hit at full strength.', W / 2, 296, { size: 24, align: 'center', color: C.gold });
-        text(ctx, 'Your coins and upgrades are kept. Try again starts right at the boss.', W / 2, 346, { size: 22, align: 'center', color: C.dim });
+        text(ctx, 'Your coins and upgrades are kept. Try again, or Play on the map goes right back to the boss.', W / 2, 346, { size: 22, align: 'center', color: C.dim });
         text(ctx, `Coins: ${app.save.coins}`, W / 2, 410, { size: 28, align: 'center', color: C.gold });
         const tips = [];
         if (flow.belowRecommended(app.save, lv.world)) {
           tips.push(`Your hero is level ${heroNow(app.save)}; this boss is made for level ${rules.recommendedHeroLevel(lv.world)}. Upgrade in the hub first.`);
         }
-        tips.push(BOSS_TIP);
+        tips.push(bossTip(app.save));
         tips.forEach((tip, i) => text(ctx, tip, W / 2, 470 + i * 34, { size: 22, align: 'center', color: C.good, maxW: 1200 }));
       }
     };
@@ -297,8 +307,9 @@
       ctx.save();
       ctx.globalAlpha = k;
       if (c.phase === 'boss') {
-        line('The door is open!', 190, 62, C.gold);
-        if (c.coins > 0) line(`+${c.coins} coins from the climb`, 262, 28, C.good);
+        line(c.again ? 'Back to the boss!' : 'The door is open!', 190, 62, C.gold);
+        if (c.again) line('Your climb is done.', 262, 28, C.good);
+        else if (c.coins > 0) line(`+${c.coins} coins from the climb`, 262, 28, C.good);
         line('Now beat the boss:', 340, 30, C.dim);
         line(flow.bossName(lv.index), 420, 86, C.bad);
         line('J: attack    K: dash    L: special    Space: jump', 510, 24, C.text);

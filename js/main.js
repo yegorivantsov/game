@@ -93,6 +93,7 @@
   // Fallback for a save/code problem: a default save in memory, NOT written to storage. Only the first
   // player action persists it, after the previous raw save has been copied to the backup key.
   function freshStart(notice) {
+    app.climbed = {}; // another save: its levels have not been climbed
     if (backupRaw === null) {
       try {
         const raw = storage && storage.getItem(SH.save.KEY);

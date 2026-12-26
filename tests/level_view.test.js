@@ -119,6 +119,25 @@ test('the arrow goes to the next objective piece, then to the door', () => {
   assert.equal(view.objectiveTarget(lever).x, lever.map.objects.find((o) => o.kind === 'door').x);
 });
 
+test('while the lever lies below him the arrow goes to the lift, then down it, then to the lever', () => {
+  for (const level of [3, 6, 9, 12]) {
+    const b = levelBattle(level);
+    const lever = b.map.objects.find((o) => o.kind === 'lever');
+    const lift = b.map.platforms.find((p) => p.kind === 'lift');
+    const low = Math.max(lift.homeY, lift.endY) === lift.homeY ? lift.endY : lift.homeY;
+    const mid = lift.x + lift.w / 2;
+    Object.assign(b.hero, { x: lever.x, y: low + 448, onGround: true, ride: null });
+    assert.equal(view.objectiveTarget(b).x, mid, `level ${level}: from above, to the lift`);
+    Object.assign(b.hero, { x: mid, y: low + 448, ride: lift.id });
+    const down = view.objectiveTarget(b);
+    assert.deepEqual([down.x, down.y], [mid, low + 32], `level ${level}: riding it, the way is down the shaft`);
+    Object.assign(b.hero, { x: mid, y: low, ride: lift.id });
+    assert.equal(view.objectiveTarget(b).x, lever.x, `level ${level}: at the bottom, to the lever`);
+    Object.assign(b.hero, { x: lever.x + 64, y: low + 154, onGround: false, ride: null });
+    assert.equal(view.objectiveTarget(b).x, lever.x, `level ${level}: a jump down there does not turn the arrow away`);
+  }
+});
+
 test('the arrow hangs over a target on screen, else sits at the screen edge pointing at it', () => {
   const cam = { x: 0, y: 0 };
   const near = view.arrow({ x: 600, y: 128 }, cam);
@@ -205,6 +224,28 @@ test('every kind of tile, platform and object is visibly drawn', () => {
 test('tiles that look like each other in data are drawn differently', () => {
   const looks = ['#', '=', '~', 'i', 'S', '^', 'w'].map((ch) => drawn(climb(room([[9, 6, ch]]))));
   assert.equal(new Set(looks).size, looks.length);
+});
+
+test('safe ground never looks like a hazard: its top strip is far from spikes, water or lava on all 15 palettes', () => {
+  const platformArt = require('../js/art_platform.js');
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const distance = (a, b) => {
+    const [x, y] = [rgb(a), rgb(b)];
+    const r = (x[0] + y[0]) / 2;
+    const [dr, dg, db] = [0, 1, 2].map((i) => x[i] - y[i]);
+    return Math.sqrt((2 + r / 256) * dr * dr + 4 * dg * dg + (2 + (255 - r) / 256) * db * db);
+  };
+  for (const level of LEVELS) {
+    const cap = platformArt.groundCap(level.world);
+    for (const hazard of platformArt.hazardColours(level.world)) {
+      assert.ok(distance(cap, hazard) >= 180, `world ${level.world}: ground ${cap} is too close to ${hazard}`);
+    }
+    // and it is the colour the ground is really drawn with
+    const log = [];
+    const b = levelBattle(level.index);
+    art.drawBattle(recordingCtx(log), b, 1, { cameraX: 0, cameraY: 0 });
+    assert.ok(log.some((e) => e[0] === 'set fillStyle' && e[1] === cap), `world ${level.world}: ${cap} drawn`);
+  }
 });
 
 test('buttons, levers, crystals, coins, flags and the door change their look when used', () => {
