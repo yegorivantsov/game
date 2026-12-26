@@ -2,7 +2,8 @@
 // Hero specials: one table of `use(b, api)` functions keyed by the hero's `special` id, plus their display names.
 // Pure logic that never requires combat.js: combat hands in an `api` of its own helpers
 // (api = {TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, blink, alive, body, clamp,
-// hitEnemy, fireHeroProjectile}; every helper takes the battle `b` first) and merges `TUNING` below into its own.
+// hitEnemy, fireHeroProjectile, enemyDef, width, platform}; every helper takes the battle `b` first) and merges
+// `TUNING` below into its own. On a level (b.map) specials stay on the hero's floor and never enter a wall.
 // A special never damages the hero. The cooldown and the 'busy' check stay in combat; `use` only does the effect.
 (function (root) {
   const SH = (root.SH = root.SH || {});
@@ -49,13 +50,13 @@
     arrowRain(b, api) {
       const T = api.TUNING;
       const h = b.hero;
-      const cx = api.clamp(h.x + h.facing * T.ARROW_RAIN_OFFSET, 0, T.ARENA_W);
+      const cx = api.clamp(h.x + h.facing * T.ARROW_RAIN_OFFSET, 0, api.width(b));
       for (const e of b.enemies) {
-        if (api.alive(e) && Math.abs(e.x - cx) <= T.ARROW_RAIN_RADIUS) {
+        if (api.alive(e) && Math.abs(e.x - cx) <= T.ARROW_RAIN_RADIUS && api.platform.sameLevel(b, e)) {
           api.hitEnemy(b, e, T.ARROW_RAIN_MULT, T.KNOCKBACK, e.x >= cx ? 1 : -1);
         }
       }
-      api.emit(b, 'special', cx, 0);
+      api.emit(b, 'special', cx, b.map ? h.y : 0);
     },
     // An exploding bolt flies forward.
     fireball(b, api) {
@@ -77,21 +78,29 @@
       const T = api.TUNING;
       const h = b.hero;
       const lo = T.HERO_HALF_W;
-      const hi = T.ARENA_W - T.HERO_HALF_W;
+      const hi = api.width(b) - T.HERO_HALF_W;
       let target = null;
       for (const e of b.enemies) {
         const d = Math.abs(e.x - h.x);
-        if (api.alive(e) && d <= T.SHADOW_STEP_RANGE && (!target || d < Math.abs(target.x - h.x))) target = e;
+        if (!api.alive(e) || !api.platform.sameLevel(b, e)) continue;
+        if (d <= T.SHADOW_STEP_RANGE && (!target || d < Math.abs(target.x - h.x))) target = e;
       }
       const fromX = h.x;
       if (target) {
         const dir = target.x >= h.x ? 1 : -1;
         const off = api.body(target.type).hw + T.HERO_HALF_W + T.SHADOW_STEP_GAP;
-        let toX = target.x + dir * off;
-        if (toX < lo || toX > hi) toX = target.x - dir * off; // a wall behind it: land on this side instead
-        h.x = api.clamp(toX, lo, hi);
+        if (b.map) {
+          const spots = [target.x + dir * off, target.x - dir * off];
+          api.platform.stepBeside(b, target, spots, !!api.enemyDef(target.type).flying, T);
+        } else {
+          let toX = target.x + dir * off;
+          if (toX < lo || toX > hi) toX = target.x - dir * off; // a wall behind it: land on this side instead
+          h.x = api.clamp(toX, lo, hi);
+        }
         h.facing = target.x >= h.x ? 1 : -1;
         api.hitEnemy(b, target, T.SHADOW_STEP_MULT, T.KNOCKBACK, h.facing);
+      } else if (b.map) {
+        api.platform.slide(b, h.facing * T.SHADOW_STEP_DASH, T);
       } else {
         h.x = api.clamp(h.x + h.facing * T.SHADOW_STEP_DASH, lo, hi);
       }
@@ -104,7 +113,7 @@
       const T = api.TUNING;
       const h = b.hero;
       for (const e of b.enemies) {
-        if (api.alive(e) && Math.abs(e.x - h.x) <= T.WHIRLWIND_RADIUS) {
+        if (api.alive(e) && Math.abs(e.x - h.x) <= T.WHIRLWIND_RADIUS && api.platform.sameLevel(b, e)) {
           api.hitEnemy(b, e, T.WHIRLWIND_MULT, T.WHIRLWIND_KNOCKBACK, e.x >= h.x ? 1 : -1);
         }
       }
@@ -115,11 +124,12 @@
       const T = api.TUNING;
       const h = b.hero;
       for (const e of b.enemies) {
-        if (api.alive(e) && e.y <= T.QUAKE_MAX_Y && Math.abs(e.x - h.x) <= T.QUAKE_RADIUS) {
+        const grounded = b.map ? api.platform.sameLevel(b, e) : e.y <= T.QUAKE_MAX_Y;
+        if (api.alive(e) && grounded && Math.abs(e.x - h.x) <= T.QUAKE_RADIUS) {
           api.hitEnemy(b, e, T.QUAKE_MULT, T.QUAKE_KNOCKBACK, e.x >= h.x ? 1 : -1);
         }
       }
-      api.emit(b, 'special', h.x, 0);
+      api.emit(b, 'special', h.x, b.map ? h.y : 0);
     },
   };
 

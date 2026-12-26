@@ -8,6 +8,9 @@
   const rules = typeof require !== 'undefined' ? require('./rules.js') : SH.rules;
   const bosses = typeof require !== 'undefined' ? require('./bosses.js') : SH.bosses;
   const specials = typeof require !== 'undefined' ? require('./specials.js') : SH.specials;
+  const platform = typeof require !== 'undefined' ? require('./platform.js') : SH.platform;
+  const goals = typeof require !== 'undefined' ? require('./platform_goals.js') : SH.platformGoals;
+  const enemies = typeof require !== 'undefined' ? require('./enemies.js') : SH.enemies;
   const { HEROES, WEAPONS, ENEMIES, BOSSES, LEVELS } = data;
 
   // Feel/physics constants (hp/damage/speeds/windups live in data.js).
@@ -63,7 +66,7 @@
     BLINK_TRIGGER: 120, // an imp this close to the hero blinks away ...
     BLINK_COOLDOWN: 10, // ... at most this often
   };
-  Object.assign(TUNING, bosses.TUNING, specials.TUNING); // boss and special constants live in their files, readable here as before
+  Object.assign(TUNING, bosses.TUNING, specials.TUNING, platform.TUNING); // constants that live in their own files
 
   // One mulberry32 step: takes the 32-bit state, returns the value in [0, 1) and the next state.
   function mulberryNext(state) {
@@ -93,6 +96,11 @@
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  // The width of the place fought in: the level's map, or the arena.
+  function width(b) {
+    return b.map ? b.map.width : TUNING.ARENA_W;
   }
 
   function emit(b, type, x, y) {
@@ -133,6 +141,7 @@
     const heroLevel = opts.heroLevel || 0;
     const levelMult = rules.heroLevelMult(heroLevel);
     const levelIndex = opts.levelIndex === undefined ? 1 : opts.levelIndex;
+    const onMap = opts.map !== undefined; // a platform level (platform.js) instead of the arena's waves
     levelWaves(levelIndex); // throws for an unknown level before anything is built
     const deaths = opts.deaths || 0;
     const maxHp = hero.hp * levelMult * (1 + rules.stoneBonus(stones, 'health'));
@@ -145,8 +154,8 @@
       time: 0,
       heroId: hero.id,
       levelIndex,
-      world: rules.worldOf(levelIndex),
-      stage: rules.stageOf(levelIndex),
+      world: (onMap && opts.world) || rules.worldOf(levelIndex),
+      stage: onMap ? 1 : rules.stageOf(levelIndex),
       deaths,
       skinRarity: opts.skinRarity === undefined ? null : opts.skinRarity,
       rng: (opts.seed || 0) >>> 0,
@@ -192,8 +201,9 @@
       coinsEarned: 0,
       events: [],
     };
-    b.waveCount = levelWaves(levelIndex).length;
-    spawnWave(b);
+    b.waveCount = onMap ? 1 : levelWaves(levelIndex).length;
+    if (onMap) goals.setup(b, opts.map, opts.roster || {}, api);
+    else spawnWave(b);
     return b;
   }
 
@@ -208,7 +218,7 @@
     const e = {
       id: b.nextId++,
       type,
-      x: clamp(x, body(type).hw, TUNING.ARENA_W - body(type).hw),
+      x: clamp(x, body(type).hw, width(b) - body(type).hw),
       y: 0,
       vx: 0,
       hp: s.hp,
@@ -278,7 +288,7 @@
       const scale = boss ? TUNING.BOSS_KNOCKBACK_SCALE : 1;
       e.vx = dir * knock * scale;
     }
-    emit(b, 'hit', e.x, body(e.type).h / 2);
+    emit(b, 'hit', e.x, (b.map ? e.y : 0) + body(e.type).h / 2);
   }
 
   function alive(e) {
@@ -291,7 +301,9 @@
     const h = b.hero;
     const t = b.time;
     const busy = t < h.dashUntil || t < h.chargeUntil;
-    if (input.jump && h.onGround && !busy) {
+    if (b.map) {
+      platform.press(h, input, t); // the jump itself, buffered, happens in platform.moveHero
+    } else if (input.jump && h.onGround && !busy) {
       h.vy = TUNING.JUMP_VELOCITY;
       h.onGround = false;
     }
@@ -317,11 +329,13 @@
       fireHeroProjectile(b, b.stats.weaponType === 'bow' ? 'arrow' : 'bolt', mult, 0, b.stats.reach);
       return;
     }
+    if (b.map) goals.swing(b, b.stats.reach, TUNING);
     for (const e of b.enemies) {
       if (!alive(e)) continue;
       const bd = body(e.type);
       const front = (e.x - h.x) * h.facing;
-      if (front >= -bd.hw && front <= b.stats.reach + bd.hw && h.y <= bd.h) {
+      const level = b.map ? platform.overlaps(h, e, bd.h, TUNING) : h.y <= bd.h;
+      if (front >= -bd.hw && front <= b.stats.reach + bd.hw && level) {
         hitEnemy(b, e, mult, TUNING.KNOCKBACK, h.facing);
       }
     }
@@ -350,6 +364,20 @@
     specials.use(b, api);
   }
 
+  function moveInArena(h, dx, dt) {
+    h.x += dx;
+    if (!h.onGround) {
+      h.vy -= TUNING.GRAVITY * dt;
+      h.y += h.vy * dt;
+      if (h.y <= 0) {
+        h.y = 0;
+        h.vy = 0;
+        h.onGround = true;
+      }
+    }
+    h.x = clamp(h.x, TUNING.HERO_HALF_W, TUNING.ARENA_W - TUNING.HERO_HALF_W);
+  }
+
   function moveHero(b, input, dt) {
     const h = b.hero;
     const t = b.time;
@@ -361,28 +389,24 @@
       h.vx = h.dashDir * TUNING.DASH_SPEED;
     } else {
       const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-      h.vx = dir * b.stats.speed;
+      const want = dir * b.stats.speed;
+      h.vx = h.surface === 'ice' ? platform.iceSpeed(h.vx, want, b.stats.speed, dt) : want;
       if (dir) h.facing = dir;
     }
     // A charge ending mid-substep only travels for the remaining time, so it covers exactly its distance.
     const moveDt = charging ? Math.min(dt, h.chargeUntil - t) : dt;
-    h.x += h.vx * moveDt + h.kbVx * dt;
+    const dx = h.vx * moveDt + h.kbVx * dt;
     h.kbVx *= Math.exp(-TUNING.KNOCKBACK_DECAY * dt);
-    if (!h.onGround) {
-      h.vy -= TUNING.GRAVITY * dt;
-      h.y += h.vy * dt;
-      if (h.y <= 0) {
-        h.y = 0;
-        h.vy = 0;
-        h.onGround = true;
-      }
-    }
-    h.x = clamp(h.x, TUNING.HERO_HALF_W, TUNING.ARENA_W - TUNING.HERO_HALF_W);
+    if (b.map) platform.moveHero(b, dx, dt, TUNING);
+    else moveInArena(h, dx, dt);
 
+    const moved = h.x;
     for (const e of b.enemies) {
       if (!alive(e)) continue;
       const bd = body(e.type);
       const reach = TUNING.HERO_HALF_W + bd.hw;
+      const level = b.map ? platform.overlaps(h, e, bd.h, TUNING) : h.y < bd.h;
+      if (b.map && !level) continue; // another floor
       if (charging) {
         if (Math.abs(h.x - e.x) <= reach && !h.chargeHits.includes(e.id)) {
           h.chargeHits.push(e.id);
@@ -391,7 +415,7 @@
         continue; // the charge goes through bodies
       }
       // Bodies block: the hero may never move deeper into a grounded enemy (no passing through).
-      if (h.y >= bd.h) continue;
+      if (!level) continue;
       const before = Math.abs(prevX - e.x);
       const after = Math.abs(h.x - e.x);
       if (after < reach && after < before) {
@@ -399,14 +423,22 @@
         else h.x = prevX;
       }
     }
+    if (b.map && platform.blocked(b.map, h.x, h.y, TUNING)) h.x = moved; // never back into a wall or a ledge
   }
 
   // ---------- projectiles ----------
 
   function explode(b, p) {
     for (const e of b.enemies) {
-      if (alive(e) && Math.abs(e.x - p.x) <= p.radius) hitEnemy(b, e, p.mult, TUNING.KNOCKBACK, e.x >= p.x ? 1 : -1);
+      if (alive(e) && Math.abs(e.x - p.x) <= p.radius && atHeight(b, e, p.y, p.radius)) {
+        hitEnemy(b, e, p.mult, TUNING.KNOCKBACK, e.x >= p.x ? 1 : -1);
+      }
     }
+  }
+
+  // Is height y within `slack` of the enemy's box? The arena's shots and enemies share the ground, so always there.
+  function atHeight(b, e, y, slack) {
+    return !b.map || (y >= e.y - slack && y <= e.y + body(e.type).h + slack);
   }
 
   function moveProjectiles(b, dt) {
@@ -416,11 +448,12 @@
       const step = p.vx * dt;
       p.x += step;
       p.traveled += Math.abs(step);
-      let done = p.traveled >= p.range || p.x < 0 || p.x > TUNING.ARENA_W;
+      const wall = !!b.map && platform.solidAt(b.map, p.x, p.y);
+      let done = wall || p.traveled >= p.range || p.x < 0 || p.x > width(b);
       if (p.owner === 'hero') {
-        const target = b.enemies.find(
-          (e) => alive(e) && Math.abs(p.x - e.x) <= body(e.type).hw + TUNING.PROJ_RADIUS
-        );
+        const reaches = (e) => Math.abs(p.x - e.x) <= body(e.type).hw + TUNING.PROJ_RADIUS && atHeight(b, e, p.y, TUNING.PROJ_RADIUS);
+        const target = wall ? undefined : b.enemies.find((e) => alive(e) && reaches(e));
+        if (b.map && !wall && goals.shot(b, p, TUNING.PROJ_RADIUS)) done = true;
         if (target) {
           if (p.radius > 0) explode(b, p);
           else hitEnemy(b, target, p.mult, TUNING.KNOCKBACK, Math.sign(p.vx));
@@ -429,8 +462,10 @@
           explode(b, p);
         }
       } else if (
+        !wall &&
         Math.abs(p.x - h.x) <= TUNING.HERO_HALF_W + TUNING.PROJ_RADIUS &&
         h.y <= p.y + TUNING.PROJ_RADIUS &&
+        (!b.map || h.y + TUNING.HERO_H >= p.y - TUNING.PROJ_RADIUS) &&
         h.hp > 0
       ) {
         hurtHero(b, p.damage, p.x - p.vx);
@@ -441,136 +476,13 @@
     b.projectiles = keep;
   }
 
-  // ---------- enemies ----------
-
-  function startAttack(b, e, attack, windup) {
-    e.state = 'windup';
-    e.attack = attack;
-    e.timer = windup;
-    e.windupTotal = windup; // how long this telegraph lasts in all (art draws its progress from it)
-    e.hitDone = false;
-    e.facing = b.hero.x >= e.x ? 1 : -1;
-    emit(b, 'telegraph', e.x, body(e.type).h);
-  }
-
-  function chooseAttack(b, e, def, dist) {
-    const reach = tuned('ENEMY_REACH', e.type);
-    if (e.phase) bosses.choose(b, e, def, dist, api);
-    else if (def.ranged) {
-      if (dist <= reach) startAttack(b, e, def.attacks[0], def.windup);
-    } else if (dist <= reach * 0.9) startAttack(b, e, 'melee', def.windup);
-  }
-
-  function resolveAttack(b, e) {
-    const h = b.hero;
-    if (e.phase !== undefined) {
-      bosses.resolve(b, e, api);
-    } else if (e.attack === 'melee') {
-      const reach = tuned('ENEMY_REACH', e.type);
-      const front = (h.x - e.x) * e.facing;
-      if (front >= -TUNING.HERO_HALF_W && front <= reach && h.y < body(e.type).h) hurtHero(b, e.damage, e.x);
-    } else if (TUNING.ENEMY_SHOT[e.attack]) {
-      pushEnemyProjectile(b, e, e.attack, Object.assign({ damage: e.damage, dir: e.facing }, TUNING.ENEMY_SHOT[e.attack]));
-    }
-  }
-
-  // An enemy's projectile leaves its front (dir = the way it flies); `o` = {y, speed, range, damage, dir}.
-  function pushEnemyProjectile(b, e, kind, o) {
-    const p = { id: b.nextId++, owner: 'enemy', kind, x: e.x + o.dir * body(e.type).hw, y: o.y, vx: o.dir * o.speed };
-    b.projectiles.push(Object.assign(p, { mult: 1, radius: 0, range: o.range, traveled: 0, damage: o.damage }));
-  }
-
-  // What the boss and special modules may use of combat (they never require this file).
-  const api = { TUNING, rand, emit, hurtHero, startAttack, spawnEnemy, pushEnemyProjectile, blink, alive, body, clamp, hitEnemy, fireHeroProjectile };
-
-  // An imp whose hero came too close teleports RANGED_KEEP away from him, on the side with more room.
-  function blink(b, e) {
-    const hw = body(e.type).hw;
-    const h = b.hero;
-    const side = TUNING.ARENA_W - h.x >= h.x ? 1 : -1;
-    const toX = clamp(h.x + side * TUNING.RANGED_KEEP, hw, TUNING.ARENA_W - hw);
-    b.events.push({ type: 'blink', x: toX, y: 0, fromX: e.x });
-    e.x = toX;
-    e.vx = 0;
-    e.blinkUntil = b.time + TUNING.BLINK_COOLDOWN;
-  }
-
-  function updateEnemy(b, e, dt) {
-    const def = enemyDef(e.type);
-    const h = b.hero;
-    const bd = body(e.type);
-    e.x += e.vx * dt;
-    e.vx *= Math.exp(-TUNING.KNOCKBACK_DECAY * dt);
-    if (e.cd > 0) e.cd = Math.max(0, e.cd - dt);
-    const dx = h.x - e.x;
-    const dist = Math.abs(dx);
-
-    if (e.phase !== undefined && (b.time < e.roarUntil || bosses.update(b, e, dt, api))) {
-      // roaring (stands still, never attacks), or the boss archetype took over this tick
-    } else if (e.state === 'windup') {
-      e.timer -= dt; // no damage while winding up
-      if (e.timer <= 0) {
-        e.state = 'attack';
-        e.timer = TUNING.ENEMY_RECOVER; // a boss attack may set its own while it resolves
-        resolveAttack(b, e);
-      }
-    } else if (e.state === 'attack') {
-      e.timer -= dt;
-      if (e.timer <= 0) {
-        e.state = 'idle';
-        e.attack = null;
-        const base = tuned('ENEMY_COOLDOWN', e.type);
-        e.cd = (base + rand(b) * TUNING.ENEMY_COOLDOWN_JITTER) * (e.cooldownMult || 1);
-      }
-    } else {
-      if (def.blink && dist < TUNING.BLINK_TRIGGER && b.time >= e.blinkUntil) return blink(b, e);
-      e.facing = dx >= 0 ? 1 : -1;
-      const speed = def.speed * e.speedMul * (1 + TUNING.BOSS_SPEED_PER_PHASE * ((e.phase || 1) - 1)) * (e.speedMult || 1);
-      let move = 0;
-      if (def.ranged) {
-        if (dist > TUNING.RANGED_KEEP + TUNING.RANGED_BAND) move = e.facing;
-        else if (dist < TUNING.RANGED_KEEP - TUNING.RANGED_BAND) move = -e.facing;
-      } else {
-        const reach = tuned('ENEMY_REACH', e.type);
-        if (dist > Math.max(reach * 0.75, bd.hw + TUNING.HERO_HALF_W)) move = e.facing;
-      }
-      e.x += move * speed * dt;
-      if (e.cd <= 0 && h.hp > 0) chooseAttack(b, e, def, dist);
-    }
-    e.x = clamp(e.x, bd.hw, TUNING.ARENA_W - bd.hw);
-  }
-
-  // Marks killed enemies dead (a dead boss takes its minions with it) and advances boss phases: 'phase' is emitted
-  // once per threshold and the boss module brings in that phase's summons.
-  function finalizeEnemies(b) {
-    for (const e of b.enemies.slice()) {
-      if (!alive(e)) continue;
-      if (e.hp <= 0) {
-        kill(b, e);
-        if (e.phase !== undefined) for (const m of b.enemies) if (m.minion && alive(m)) kill(b, m);
-        continue;
-      }
-      while (e.phase && e.phase <= TUNING.BOSS_PHASES.length && e.hp <= e.maxHp * TUNING.BOSS_PHASES[e.phase - 1]) {
-        e.phase += 1;
-        // the roar cancels any attack in progress
-        e.roarUntil = b.time + TUNING.BOSS_ROAR_TIME;
-        e.state = 'idle';
-        e.attack = null;
-        e.y = 0; // a beast roaring mid-pounce comes down
-        emit(b, 'phase', e.x, body(e.type).h);
-        bosses.onPhase(b, e, api);
-      }
-    }
-  }
-
-  function kill(b, e) {
-    e.hp = 0;
-    e.state = 'dead';
-    e.vx = 0;
-    emit(b, 'enemyDead', e.x, body(e.type).h / 2);
-  }
+  // What the boss, special and enemy modules may use of combat (they never require this file).
+  const api = { TUNING, rand, emit, hurtHero, spawnEnemy, alive, body, clamp, hitEnemy, fireHeroProjectile, tuned, enemyDef, width, platform };
+  const ai = enemies.create(api);
+  Object.assign(api, { startAttack: ai.startAttack, pushEnemyProjectile: ai.pushEnemyProjectile, blink: ai.blink });
 
   function checkEnd(b) {
+    if (b.map) return goals.tick(b, TUNING); // a level: objects, hazards, the door; never won or lost
     const h = b.hero;
     if (h.hp <= 0) {
       b.status = 'lost'; // takes precedence over a win in the same step
@@ -595,8 +507,8 @@
     if (first) heroActions(b, input);
     moveHero(b, input, dt);
     moveProjectiles(b, dt);
-    for (const e of b.enemies) if (alive(e) && !e.dummy) updateEnemy(b, e, dt);
-    finalizeEnemies(b);
+    for (const e of b.enemies) if (alive(e) && !e.dummy) ai.update(b, e, dt);
+    ai.finalize(b);
     b.time += dt;
     if (b.waveTimer >= 0) {
       b.waveTimer -= dt;

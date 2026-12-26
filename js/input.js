@@ -10,7 +10,8 @@
   const ATTACK = ['KeyJ'];
   const DASH = ['KeyK'];
   const SPECIAL = ['KeyL'];
-  const GAME_CODES = new Set([...LEFT, ...RIGHT, ...JUMP, ...ATTACK, ...DASH, ...SPECIAL]);
+  const DOWN = ['ArrowDown', 'KeyS']; // Down+Jump drops through a one-way platform
+  const GAME_CODES = new Set([...LEFT, ...RIGHT, ...DOWN, ...JUMP, ...ATTACK, ...DASH, ...SPECIAL]);
 
   const MENU = {
     ArrowUp: 'up',
@@ -32,11 +33,12 @@
   // down: codes currently held. pressed: codes that went down since the last simulation step.
   // Jump needs a fresh press (holding Space does not bunny-hop); the others also fire while held,
   // which is harmless because combat enforces their cooldowns. Opposing directions cancel out.
+  // `down` is present (true) only while its key is held.
   function inputFromKeys(down, pressed) {
     const held = (codes) => anyOf(down, codes) || anyOf(pressed, codes);
     const l = anyOf(down, LEFT);
     const r = anyOf(down, RIGHT);
-    return {
+    const keys = {
       left: l && !r,
       right: r && !l,
       jump: anyOf(pressed, JUMP),
@@ -44,6 +46,8 @@
       dash: held(DASH),
       special: held(SPECIAL),
     };
+    if (held(DOWN)) keys.down = true;
+    return keys;
   }
 
   function isGameCode(code) {
