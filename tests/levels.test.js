@@ -227,6 +227,18 @@ test('reach tells a forgiving jump from a tight one', () => {
   assert.match(two.tight.join(), /\(40px\)/);
 });
 
+test('reach measures a jump onto a falling stone like a jump onto a floor', () => {
+  const stone = (gap) => {
+    const air = '.'.repeat(gap);
+    return ['............', '............', '............', 'H..B......D.', `#####${air}~~${'#'.repeat(5 - gap)}`, `#####${'w'.repeat(gap + 2)}${'#'.repeat(5 - gap)}`];
+  };
+  assert.equal(reach.analyse({ map: stone(1) }).comfy, 2);
+  const two = reach.analyse({ map: stone(2) });
+  assert.equal(two.comfy, null);
+  assert.equal(two.changes, 2);
+  assert.match(two.tight.join(), /5,2->7,2 \(40px\)/);
+});
+
 test('the command line refuses a level that does not exist', () => {
   const tool = path.join(__dirname, '..', 'tools', 'reach.js');
   const out = spawnSync(process.execPath, [tool, '16'], { encoding: 'utf8' });

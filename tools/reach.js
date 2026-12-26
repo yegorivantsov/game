@@ -6,7 +6,8 @@
 //   node tools/reach.js [level ...] [--show]     check levels (default all); --show prints the maps
 //
 // analyse(level) adds the length of the shortest play-through and whether it can be done with forgiving jumps only:
-// every required jump between still floors works from a stretch at least MIN_WINDOW px wide.
+// every required jump from a still floor to another, or onto a falling stone, works from a stretch at least
+// MIN_WINDOW px wide.
 //
 // check(level) -> {ok, missing}. `missing` names every coin, checkpoint, crystal, button, lever and door never reached,
 // and 'softlock: ...' spots: a place the search stood on from which the door or an objective piece is no longer reached
@@ -400,8 +401,9 @@ function takeOff(found, surf, target) {
 }
 
 // The play-through (objective, then door) with the fewest floor changes; null when there is none. With `comfy` it is
-// first the one with the fewest jumps that are not forgiving: a jump from a still floor to another one that works only
-// from a stretch under MIN_WINDOW px wide (jumps on and off movers and lifts, drops and springs are not measured).
+// first the one with the fewest jumps that are not forgiving: a jump from a still floor to another one, or onto a
+// falling stone (it has not moved yet), that works only from a stretch under MIN_WINDOW px wide. Jumps off a stone, on
+// and off movers and lifts, drops and springs are not measured.
 // Returns {changes, tight: those jumps, as 'x,y->x,y (width)'}.
 function route(found, comfy) {
   const { nodes, goalList } = found;
@@ -409,11 +411,13 @@ function route(found, comfy) {
   const door = goalList.findIndex((name) => name.startsWith('door@'));
   const full = (1 << needed.length) - 1;
   const windows = new Map();
+  const stones = new Set(found.start.map.platforms.filter((p) => p.kind === 'fall').map((p) => `p${p.id}`));
   const at = (i) => `${(nodes[i].x / TILE - 0.5).toFixed(0)},${(nodes[i].y / TILE).toFixed(0)}`;
   // the name of the jump if edge `e` of node `n` is a tight one
   const tightJump = (n, e) => {
     const [surf, target] = [nodes[n].surf, nodes[e.to].surf];
-    if (surf === target || !e.script || !e.script.jump || e.script.down || surf.startsWith('p') || target.startsWith('p')) return null;
+    if (surf === target || !e.script || !e.script.jump || e.script.down) return null;
+    if (surf.startsWith('p') || (target.startsWith('p') && !stones.has(target))) return null;
     const key = `${surf}>${target}`;
     if (!windows.has(key)) windows.set(key, takeOff(found, surf, target));
     return windows.get(key) < MIN_WINDOW ? `${at(n)}->${at(e.to)} (${Math.round(windows.get(key))}px)` : null;
