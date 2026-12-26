@@ -5,6 +5,7 @@
 (function (root) {
   const SH = (root.SH = root.SH || {});
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
+  const tiles = typeof require !== 'undefined' ? require('./art_tiles.js') : SH.artTiles;
   const { INK, hash, clamp, glow } = draw;
 
   const ARENA_W = 1600;
@@ -185,6 +186,18 @@
     teeth(ctx, x, floorY, z.w, Math.min(z.h, 90), z.kind === 'bubbles' ? '#8ad8e8' : '#c8a878', 34, 0.6, z.id);
   }
 
+  // The edge of a warning reads on any backdrop: bright dashes on an ink underlay.
+  function border(ctx, x, y, w, h) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(x, y, w, h);
+    ctx.strokeStyle = '#fff0c0';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+  }
+
   // The warning: where it will hit and, with the fill, how soon.
   function warning(ctx, z, b, t, ground) {
     const k = clamp((b.time - z.born) / (z.warn - z.born), 0, 1);
@@ -200,11 +213,7 @@
     ctx.fillRect(x, top, w, z.h);
     ctx.fillStyle = `rgba(255,60,40,${0.45 + 0.35 * (0.5 + 0.5 * Math.sin(t * 28))})`;
     ctx.fillRect(x, ground - z.y - 4, w * k, 8);
-    ctx.strokeStyle = 'rgba(255,200,190,0.9)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 8]);
-    ctx.strokeRect(x, top, w, z.h);
-    ctx.setLineDash([]);
+    border(ctx, x, top, w, z.h);
     if (z.vx) {
       // arrows along the lane, the way it will travel
       const s = Math.sign(z.vx);
@@ -231,23 +240,15 @@
     }
   }
 
-  function drawPlatforms(ctx, b, ground, pal) {
-    for (const p of b.arena ? b.arena.platforms : []) {
-      ctx.fillStyle = pal.dirt[0];
-      ctx.fillRect(p.x, ground - p.y, p.w, 22);
-      ctx.fillStyle = pal.grass;
-      ctx.fillRect(p.x, ground - p.y, p.w, 7);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(p.x, ground - p.y, p.w, 22);
-    }
+  function drawPlatforms(ctx, b, ground) {
+    for (const p of b.arena ? b.arena.platforms : []) tiles.themeOf(b.world).ledge(ctx, p.x, ground - p.y, p.w, 22);
   }
 
   // layer 'under' (before the fighters): platforms, warnings and what lies on the floor; 'over': the rest.
   const FLOOR = new Set(['ice', 'lava']);
 
-  function drawHazards(ctx, b, t, ground, pal, layer) {
-    if (layer === 'under') drawPlatforms(ctx, b, ground, pal);
+  function drawHazards(ctx, b, t, ground, layer) {
+    if (layer === 'under') drawPlatforms(ctx, b, ground);
     for (const z of b.hazards) {
       const warned = b.time < z.warn - 1e-9;
       if (warned) {
@@ -291,6 +292,6 @@
     ctx.fillText('SLOWED', h.x, feet - 96);
   }
 
-  SH.artHazards = { drawHazards, drawSlowed };
+  SH.artHazards = { drawHazards, drawSlowed, border };
   if (typeof module !== 'undefined') module.exports = SH.artHazards;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

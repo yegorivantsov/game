@@ -1,10 +1,11 @@
 'use strict';
-// The level map, drawn plainly: tiles, moving and falling platforms, lifts and objects. Called with the canvas in world
+// The level map: tiles (dressed per world by art_tiles.js), moving and falling platforms, lifts and objects. Called with the canvas in world
 // space (x = world x, y = GROUND_Y - height), only what the camera sees. No Math.random; motion depends on `t` only.
 (function (root) {
   const SH = (root.SH = root.SH || {});
   const platform = typeof require !== 'undefined' ? require('./platform.js') : SH.platform;
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
+  const tiles = typeof require !== 'undefined' ? require('./art_tiles.js') : SH.artTiles;
   const { WORLDS } = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const { INK, hash, glow } = draw;
   const { TILE, TUNING } = platform;
@@ -71,27 +72,42 @@
 
   // ---------- tiles ----------
 
-  // Each takes (ctx, x, y of the cell's top left, info {tx, ty, pal, above, world, t}).
+  const SOLID = '#iS';
+
+  // An edge of a block that faces the air: the ink outline with the world's light rim just inside it.
+  function edge(ctx, from, to, inX, inY, rim) {
+    stroke(ctx, [[from[0] + inX * 4.5, from[1] + inY * 4.5], [to[0] + inX * 4.5, to[1] + inY * 4.5]], rim, 3);
+    stroke(ctx, [[from[0] + inX * 1.5, from[1] + inY * 1.5], [to[0] + inX * 1.5, to[1] + inY * 1.5]], INK, 3);
+  }
+
+  // Each takes (ctx, x, y of the cell's top left, info {tx, ty, above, below, left, right, world, t}).
   const TILES = {
     '#'(ctx, x, y, o) {
-      ctx.fillStyle = o.pal.dirt[0];
+      const theme = tiles.themeOf(o.world);
+      ctx.fillStyle = theme.body;
       ctx.fillRect(x, y, TILE, TILE);
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.fillRect(x + 8 + hash(o.tx, o.ty) * 30, y + 22 + hash(o.ty, o.tx) * 24, 14, 8);
-      if (o.above !== '#') {
+      theme.texture(ctx, x, y, o);
+      const open = (c) => c !== undefined && !SOLID.includes(c); // beyond the map counts as solid
+      const top = o.above !== '#';
+      if (top) {
         ctx.fillStyle = groundCap(o.world);
         ctx.fillRect(x, y, TILE, 14);
+        stroke(ctx, [[x, y + 15.5], [x + TILE, y + 15.5]], theme.rim, 3);
         stroke(ctx, [[x, y + 1], [x + TILE, y + 1]], INK, 3);
       }
+      const from = top ? y + 1 : y;
+      if (open(o.left)) edge(ctx, [x, from], [x, y + TILE], 1, 0, theme.rim);
+      if (open(o.right)) edge(ctx, [x + TILE, from], [x + TILE, y + TILE], -1, 0, theme.rim);
+      if (open(o.below)) edge(ctx, [x, y + TILE], [x + TILE, y + TILE], 0, -1, theme.rim);
     },
     i(ctx, x, y) {
       box(ctx, x, y, TILE, TILE, '#a8e4ff', 2);
       stroke(ctx, [[x + 8, y + 36], [x + 30, y + 14]], '#ffffff', 5);
       stroke(ctx, [[x + 30, y + 52], [x + 52, y + 30]], '#ffffff', 3);
     },
-    '='(ctx, x, y) {
-      box(ctx, x, y, TILE, 18, '#c08a4a');
-      stroke(ctx, [[x + 8, y + 9], [x + 56, y + 9]], '#8a5c2c', 3);
+    // drawn a whole run at a time (drawTiles), so that a ledge reads as one plank
+    '='(ctx, x, y, o) {
+      tiles.themeOf(o.world).ledge(ctx, x, y, o.run * TILE, 18);
     },
     S(ctx, x, y) {
       box(ctx, x + 6, y + 48, TILE - 12, 16, '#6a6a78');
@@ -112,19 +128,24 @@
       const top = y + TILE - TUNING.LIQUID_H;
       const wave = (dx) => top + Math.sin(o.t * 3 + (x + dx) / 20) * 4;
       poly(ctx, [[x, wave(0)], [x + 16, wave(16)], [x + 32, wave(32)], [x + 48, wave(48)], [x + TILE, wave(TILE)], [x + TILE, y + TILE], [x, y + TILE]], liquid.body, 0.5);
-      stroke(ctx, [[x, wave(0)], [x + 16, wave(16)], [x + 32, wave(32)], [x + 48, wave(48)], [x + TILE, wave(TILE)]], liquid.crest, 5);
+      const surface = (up) => [[x, wave(0) - up], [x + 16, wave(16) - up], [x + 32, wave(32) - up], [x + 48, wave(48) - up], [x + TILE, wave(TILE) - up]];
+      stroke(ctx, surface(0), liquid.crest, 5);
+      stroke(ctx, surface(4), INK, 3);
     },
   };
 
-  function drawTiles(ctx, b, view, pal, t) {
+  function drawTiles(ctx, b, view, t) {
     const { grid } = b.map;
     const last = Math.min(grid.length - 1, Math.floor(view.top / TILE));
     for (let ty = Math.max(0, Math.floor(view.bottom / TILE)); ty <= last; ty++) {
       for (let tx = Math.max(0, Math.floor(view.left / TILE)); tx <= Math.floor(view.right / TILE); tx++) {
         const c = grid[ty][tx];
         if (!TILES[c]) continue;
-        const above = (grid[ty + 1] || '')[tx];
-        TILES[c](ctx, tx * TILE, view.screenY((ty + 1) * TILE), { tx, ty, pal, above, world: b.world, t });
+        let run = 1;
+        if (c === '=') while (tx + run <= Math.floor(view.right / TILE) && grid[ty][tx + run] === '=') run++;
+        const info = { tx, ty, run, above: (grid[ty + 1] || '')[tx], below: (grid[ty - 1] || '')[tx], left: grid[ty][tx - 1], right: grid[ty][tx + 1], world: b.world, t };
+        TILES[c](ctx, tx * TILE, view.screenY((ty + 1) * TILE), info);
+        tx += run - 1;
       }
     }
   }
@@ -148,24 +169,34 @@
       }
       const x = p.x + (p.state === 'shake' ? Math.sin(t * 70) * 4 : 0);
       const y = view.screenY(p.y);
-      box(ctx, x, y, p.w, 22, p.state === 'idle' ? '#b9a58c' : '#d98a6a');
+      box(ctx, x, y, p.w, 22, p.state === 'idle' ? '#cdb99c' : '#e8906a');
+      ctx.fillStyle = '#fff2d8';
+      ctx.fillRect(x + 2, y + 2, p.w - 4, 3);
       // cracks: it will not hold for long
       for (let cx = x + 18; cx < x + p.w - 8; cx += 30) stroke(ctx, [[cx, y], [cx + 8, y + 9], [cx + 1, y + 15], [cx + 7, y + 22]], INK, 2);
     },
     mover(ctx, p, view) {
       const y = view.screenY(p.y);
+      stroke(ctx, [[p.minX, y + 12], [p.maxX + p.w, y + 12]], 'rgba(27,20,32,0.7)', 6);
       ctx.setLineDash([4, 10]);
-      stroke(ctx, [[p.minX, y + 12], [p.maxX + p.w, y + 12]], 'rgba(255,255,255,0.55)', 3);
+      stroke(ctx, [[p.minX, y + 12], [p.maxX + p.w, y + 12]], '#ffffff', 3);
       ctx.setLineDash([]);
       box(ctx, p.x, y, p.w, 24, '#7aa6d8');
+      ctx.fillStyle = '#d8ecff';
+      ctx.fillRect(p.x + 2, y + 2, p.w - 4, 4);
       chevrons(ctx, p.x + 16, y + 12, -1, 0);
       chevrons(ctx, p.x + p.w - 16, y + 12, 1, 0);
     },
     lift(ctx, p, view) {
       const y = view.screenY(p.y);
       const ends = [view.screenY(p.homeY), view.screenY(p.endY)];
-      for (const rx of [p.x + 6, p.x + p.w - 6]) stroke(ctx, [[rx, Math.min(...ends)], [rx, Math.max(...ends)]], '#c8b070', 4);
-      box(ctx, p.x, y, p.w, 26, '#d8a93a');
+      for (const rx of [p.x + 6, p.x + p.w - 6]) {
+        stroke(ctx, [[rx, Math.min(...ends)], [rx, Math.max(...ends)]], INK, 8);
+        stroke(ctx, [[rx, Math.min(...ends)], [rx, Math.max(...ends)]], '#e8d090', 3);
+      }
+      box(ctx, p.x, y, p.w, 26, '#e8b83a');
+      ctx.fillStyle = '#fff0b0';
+      ctx.fillRect(p.x + 2, y + 2, p.w - 4, 4);
       const down = p.to < p.y || (p.to === p.y && p.to === p.homeY && p.endY < p.homeY);
       chevrons(ctx, p.x + p.w / 2, y + 13, 0, down ? 1 : -1);
     },
@@ -176,21 +207,30 @@
   const DOOR_W = TILE;
   const DOOR_H = 2 * TILE;
 
+  // What sets an item apart from the backdrop: a pale light on a dim world, a soft shade on a bright one.
+  function halo(ctx, x, y, r, world) {
+    const dark = tiles.themeOf(world).dark;
+    glow(ctx, x, y, r, dark ? '#fff4c8' : '#241448', dark ? 0.42 : 0.34);
+  }
+
   const OBJECTS = {
     coin(ctx, o, y, b, t) {
       if (o.used) return;
       const r = 13;
       const bob = Math.sin(t * 3 + o.x) * 3;
+      halo(ctx, o.x, y - 30 + bob, 30, b.world);
       circle(ctx, o.x, y - 30 + bob, r, '#ffd84a');
       stroke(ctx, [[o.x, y - 37 + bob], [o.x, y - 23 + bob]], '#a8761a', 4);
     },
-    button(ctx, o, y) {
+    button(ctx, o, y, b) {
+      if (!o.used) halo(ctx, o.x, y - 18, 56, b.world);
       box(ctx, o.x - 28, y - 10, 56, 10, '#6a6a78');
       if (o.used) box(ctx, o.x - 20, y - 15, 40, 6, '#5fcf7a');
       else poly(ctx, [[o.x - 22, y - 10], [o.x - 16, y - 28], [o.x + 16, y - 28], [o.x + 22, y - 10]], '#e83a2a');
     },
-    lever(ctx, o, y) {
+    lever(ctx, o, y, b) {
       const side = o.used ? 1 : -1;
+      halo(ctx, o.x, y - 32, 56, b.world);
       box(ctx, o.x - 18, y - 16, 36, 16, '#6a6a78');
       stroke(ctx, [[o.x, y - 14], [o.x + side * 22, y - 50]], INK, 11);
       stroke(ctx, [[o.x, y - 14], [o.x + side * 22, y - 50]], '#d8dce8', 5);
@@ -199,11 +239,13 @@
     crystal(ctx, o, y, b, t) {
       if (o.used) return;
       const cy = y - 34 + Math.sin(t * 2.5 + o.x) * 5;
+      halo(ctx, o.x, cy, 56, b.world);
       glow(ctx, o.x, cy, 44, '#6af0ff', 0.6);
       poly(ctx, [[o.x, cy - 24], [o.x + 16, cy], [o.x, cy + 24], [o.x - 16, cy]], '#6af0ff');
       stroke(ctx, [[o.x, cy - 24], [o.x - 5, cy], [o.x, cy + 24]], '#ffffff', 3);
     },
     checkpoint(ctx, o, y, b, t) {
+      halo(ctx, o.x, y - 50, 54, b.world);
       stroke(ctx, [[o.x - 14, y], [o.x - 14, y - 76]], INK, 6);
       const wave = Math.sin(t * 4) * 3;
       const top = o.active ? y - 76 : y - 46;
@@ -236,7 +278,7 @@
   // ---------- the level ----------
 
   // camera = {x, y}: the world point at the bottom left corner of the screen; groundY = art.GROUND_Y.
-  function drawLevel(ctx, b, t, camera, groundY, pal) {
+  function drawLevel(ctx, b, t, camera, groundY) {
     const view = {
       left: camera.x - TILE,
       right: camera.x + W + TILE,
@@ -244,7 +286,7 @@
       top: camera.y + H + TILE,
       screenY: (worldY) => groundY - worldY,
     };
-    drawTiles(ctx, b, view, pal, t);
+    drawTiles(ctx, b, view, t);
     for (const p of b.map.platforms) {
       if (p.x + p.w >= view.left && p.x <= view.right) PLATFORMS[p.kind](ctx, p, view, t);
     }

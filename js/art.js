@@ -8,6 +8,7 @@
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
   const scenery = typeof require !== 'undefined' ? require('./scenery.js') : SH.scenery;
+  const tiles = typeof require !== 'undefined' ? require('./art_tiles.js') : SH.artTiles;
   const sprites = typeof require !== 'undefined' ? require('./sprites.js') : SH.sprites;
   const heroArt = typeof require !== 'undefined' ? require('./sprites_heroes.js') : SH.spritesHeroes;
   const levelArt = typeof require !== 'undefined' ? require('./art_platform.js') : SH.artPlatform;
@@ -56,6 +57,21 @@
     scenery.drawOverlay(ctx);
   }
 
+  // ---------- light behind the fighters ----------
+
+  // On a dim world the ink outlines would sink into the backdrop: a soft pale light behind each fighter.
+  function backlight(ctx, world, x, y, r) {
+    if (!tiles.themeOf(world).dark) return;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(226,218,255,0.27)');
+    g.addColorStop(0.6, 'rgba(226,218,255,0.13)');
+    g.addColorStop(1, 'rgba(226,218,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   // ---------- heroes ----------
 
   function drawHero(ctx, b, t, skin) {
@@ -73,6 +89,7 @@
     const fwd = h.vx * h.facing;
     const dead = h.hp <= 0;
 
+    backlight(ctx, b.world, h.x, GROUND_Y - h.y - 36, 68);
     if (skin !== null) {
       const col0 = rarityColor(skin, t);
       glow(ctx, h.x, GROUND_Y - h.y - 38, 36 + skin * 6, col0, 0.28 + skin * 0.05);
@@ -225,11 +242,7 @@
     ctx.fillRect(lo, GROUND_Y - y0 - top, w, top - y0);
     ctx.fillStyle = `rgba(255,60,40,${0.5 + 0.4 * (0.5 + 0.5 * Math.sin(t * 28))})`;
     ctx.fillRect(lo, GROUND_Y - 5, w, 10);
-    ctx.strokeStyle = 'rgba(255,200,190,0.9)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 8]);
-    ctx.strokeRect(lo, GROUND_Y - y0 - top, w, top - y0);
-    ctx.setLineDash([]);
+    hazardArt.border(ctx, lo, GROUND_Y - y0 - top, w, top - y0);
   }
 
   function drawBadge(ctx, x, y, t) {
@@ -275,6 +288,7 @@
     }
     const tint = winding ? 0.3 + 0.4 * (0.5 + 0.5 * Math.sin(t * 28)) : 0;
     const P = pen(ctx, 40 + e.id, t, tint, hueOf(e, b.world));
+    backlight(ctx, b.world, e.x, GROUND_Y - e.y - (def.flying ? FLY_HEIGHT : 0) - bd.h / 2, Math.max(bd.hw * 1.6, bd.h * 0.8));
     if (!(b.map && def.flying)) {
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
@@ -452,18 +466,18 @@
     if (b.map) {
       scenery.draw(ctx, b.world, camera, t);
       ctx.translate(-camera.x, VIEW_H - GROUND_Y + camera.y); // from here on: world x, height h at GROUND_Y - h
-      levelArt.drawLevel(ctx, b, t, camera, GROUND_Y, paletteOf(b.world));
+      levelArt.drawLevel(ctx, b, t, camera, GROUND_Y);
     } else {
       scenery.draw(ctx, b.world, camera, t);
       scenery.drawGround(ctx, b.world, camera.x, t);
       ctx.translate(parallaxOffset(camera.x, 2), 0); // from here on: world x, ground at GROUND_Y
-      hazardArt.drawHazards(ctx, b, t, GROUND_Y, paletteOf(b.world), 'under');
+      hazardArt.drawHazards(ctx, b, t, GROUND_Y, 'under');
     }
     for (const e of b.enemies) if (e.state !== 'dead') drawEnemy(ctx, b, e, t);
     drawHero(ctx, b, t, skin === undefined ? null : skin);
     hazardArt.drawSlowed(ctx, b, t, GROUND_Y);
     for (const p of b.projectiles) drawProjectile(ctx, p, t);
-    if (!b.map) hazardArt.drawHazards(ctx, b, t, GROUND_Y, paletteOf(b.world), 'over');
+    if (!b.map) hazardArt.drawHazards(ctx, b, t, GROUND_Y, 'over');
     for (const f of fx.list) drawFx(ctx, f, t);
     ctx.restore();
     scenery.drawOverlay(ctx);
