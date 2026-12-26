@@ -1,5 +1,5 @@
 'use strict';
-// Canvas 2D art: parallax scenery, hand-drawn heroes/enemies, projectiles and effects.
+// Canvas 2D art: hand-drawn heroes/enemies, projectiles, effects and the battle as a whole (backgrounds: scenery.js).
 // Draws only through the ctx it is given (no DOM at load time). No Math.random: outline jitter is
 // seeded per entity id, and animation only depends on the battle state and the visual time `t`.
 (function (root) {
@@ -7,6 +7,7 @@
   const data = typeof require !== 'undefined' ? require('./data.js') : SH.data;
   const combat = typeof require !== 'undefined' ? require('./combat.js') : SH.combat;
   const draw = typeof require !== 'undefined' ? require('./draw.js') : SH.draw;
+  const scenery = typeof require !== 'undefined' ? require('./scenery.js') : SH.scenery;
   const sprites = typeof require !== 'undefined' ? require('./sprites.js') : SH.sprites;
   const heroArt = typeof require !== 'undefined' ? require('./sprites_heroes.js') : SH.spritesHeroes;
   const levelArt = typeof require !== 'undefined' ? require('./art_platform.js') : SH.artPlatform;
@@ -32,7 +33,7 @@
     return RARITIES[Math.max(0, r)].color;
   }
 
-  // ---------- scenery (3 parallax layers, coloured by the world's palette) ----------
+  // ---------- scenery (js/scenery.js) ----------
 
   // Unknown or missing worlds look like world 1.
   function paletteOf(world) {
@@ -48,142 +49,11 @@
     return (WORLDS[world - 1] || WORLDS[0]).enemyTint;
   }
 
-  // Calls fn(k, wx) for every cell of width `cell` that is visible with the layer scrolled by `off`.
-  function eachCell(off, cell, fn) {
-    for (let k = Math.floor((-off - 150) / cell); k * cell + off < VIEW_W + 150; k++) fn(k, k * cell + off);
-  }
-
-  function haze(ctx, pal, h, alpha) {
-    const [r, g0, b] = [1, 3, 5].map((i) => parseInt(pal.haze.slice(i, i + 2), 16));
-    const g = ctx.createLinearGradient(0, GROUND_Y - h, 0, GROUND_Y);
-    g.addColorStop(0, `rgba(${r},${g0},${b},0)`);
-    g.addColorStop(1, `rgba(${r},${g0},${b},${alpha})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(-20, GROUND_Y - h, VIEW_W + 40, h);
-  }
-
-  function drawLayer0(ctx, pal, cameraX, t) {
-    const off = parallaxOffset(cameraX, 0);
-    const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-    sky.addColorStop(0, pal.sky[0]);
-    sky.addColorStop(0.55, pal.sky[1]);
-    sky.addColorStop(1, pal.sky[2]);
-    ctx.fillStyle = sky;
-    ctx.fillRect(-20, -20, VIEW_W + 40, VIEW_H + 40);
-    glow(ctx, 900 + off, 230, 190, pal.sunGlow, 0.7);
-    ctx.fillStyle = pal.sun;
-    ctx.beginPath();
-    ctx.arc(900 + off, 230, 46, 0, Math.PI * 2);
-    ctx.fill();
-    // drifting hand-drawn clouds
-    for (let i = 0; i < 6; i++) {
-      const x = ((hash(i, 1) * 1900 + off + t * (4 + i)) % 1900) - 300;
-      const P = pen(ctx, 500 + i, 0, 0);
-      P.amp = 2;
-      const y = 80 + hash(i, 2) * 170;
-      ell(P, x, y, 70, 16, pal.cloud);
-      ell(P, x + 28, y - 12, 38, 14, pal.cloud);
-    }
-    // far mountain ridge: peaks every 260px with hashed heights
-    eachCell(off, 260, (k, wx) => {
-      const P = pen(ctx, 100 + k, 0, 0);
-      const peak = 190 + hash(k, 3) * 150;
-      const x = wx + hash(k, 4) * 60;
-      shape(P, [[x - 190, GROUND_Y - 40], [x - 20, GROUND_Y - peak], [x + 190, GROUND_Y - 40]], pal.mountain, true);
-      shape(P, [[x - 52, GROUND_Y - peak + 56], [x - 20, GROUND_Y - peak], [x + 18, GROUND_Y - peak + 52], [x, GROUND_Y - peak + 40]], pal.peak, true);
-    });
-    haze(ctx, pal, 170, 0.45); // depth: mist between the far and middle layers
-  }
-
-  function drawLayer1(ctx, pal, cameraX) {
-    const off = parallaxOffset(cameraX, 1);
-    ctx.fillStyle = pal.hill;
-    ctx.fillRect(-20, GROUND_Y - 36, VIEW_W + 40, 60);
-    eachCell(off, 96, (k, wx) => {
-      const P = pen(ctx, 900 + k, 0, 0);
-      const x = wx + hash(k, 5) * 50;
-      const h = 130 + hash(k, 6) * 120;
-      const dark = hash(k, 7) < 0.5;
-      shape(P, [[x - 5, GROUND_Y], [x - 5, GROUND_Y - 36], [x + 5, GROUND_Y - 36], [x + 5, GROUND_Y]], pal.trunk, true);
-      for (let tier = 0; tier < 3; tier++) {
-        const w = 44 - tier * 10;
-        const y = GROUND_Y - 30 - (h * tier) / 3.4;
-        shape(P, [[x - w, y], [x, y - h / 2.6], [x + w, y]], dark ? pal.treeDark : pal.treeLight, true);
-      }
-    });
-    haze(ctx, pal, 110, 0.16);
-  }
-
-  function drawLayer2(ctx, pal, cameraX) {
-    const off = parallaxOffset(cameraX, 2);
-    const dirt = ctx.createLinearGradient(0, GROUND_Y, 0, VIEW_H);
-    dirt.addColorStop(0, pal.dirt[0]);
-    dirt.addColorStop(1, pal.dirt[1]);
-    ctx.fillStyle = dirt;
-    ctx.fillRect(-20, GROUND_Y, VIEW_W + 40, VIEW_H - GROUND_Y + 20);
-    // grass edge: a jagged strip of blades whose height is hashed from the world cell
-    ctx.beginPath();
-    ctx.moveTo(-20, GROUND_Y + 8);
-    eachCell(off, 16, (k, wx) => {
-      ctx.lineTo(wx, GROUND_Y + 4);
-      ctx.lineTo(wx + 8, GROUND_Y - 6 - hash(k, 8) * 14);
-    });
-    ctx.lineTo(VIEW_W + 40, GROUND_Y + 8);
-    ctx.closePath();
-    ctx.fillStyle = pal.grass;
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    eachCell(off, 70, (k, wx) => {
-      const P = pen(ctx, 1500 + k, 0, 0);
-      const x = wx + hash(k, 9) * 50;
-      const y = GROUND_Y + 30 + hash(k, 10) * 60;
-      if (hash(k, 11) < 0.5) ell(P, x, y, 9 + hash(k, 12) * 8, 5, pal.pebble);
-      else ell(P, x, y, 3, 3, pal.flowers[hash(k, 13) < 0.5 ? 0 : 1]);
-    });
-  }
-
-  function drawScenery(ctx, world, cameraX, t) {
-    const pal = paletteOf(world);
-    drawLayer0(ctx, pal, cameraX, t);
-    drawLayer1(ctx, pal, cameraX);
-    drawLayer2(ctx, pal, cameraX);
-  }
-
-  // Behind a level: the sky and ridge stay, the trees sink as the camera climbs, and all of it is dimmed a little so the
-  // platforms in front stand out.
-  function drawLevelScenery(ctx, world, camera, t) {
-    const pal = paletteOf(world);
-    drawLayer0(ctx, pal, camera.x, t);
-    ctx.save();
-    ctx.translate(0, camera.y * 0.25);
-    drawLayer1(ctx, pal, camera.x);
-    ctx.fillStyle = pal.hill;
-    ctx.fillRect(-20, GROUND_Y + 20, VIEW_W + 40, VIEW_H);
-    ctx.restore();
-    ctx.fillStyle = 'rgba(18,10,34,0.28)';
-    ctx.fillRect(-20, -20, VIEW_W + 40, VIEW_H + 40);
-  }
-
-  function drawOverlay(ctx) {
-    // paper grain: fixed specks (same every frame), then a soft vignette
-    for (const [color, salt] of [['rgba(255,255,255,0.07)', 21], ['rgba(20,10,30,0.08)', 22]]) {
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      for (let i = 0; i < 260; i++) ctx.rect(hash(i, salt) * VIEW_W, hash(i, salt + 10) * VIEW_H, 2, 2);
-      ctx.fill();
-    }
-    const v = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, 380, VIEW_W / 2, VIEW_H / 2, 800);
-    v.addColorStop(0, 'rgba(10,0,20,0)');
-    v.addColorStop(1, 'rgba(10,0,20,0.4)');
-    ctx.fillStyle = v;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  }
-
   function drawBackdrop(ctx, t, world = 1) {
-    drawScenery(ctx, world, 400 + t * 18, t);
-    drawOverlay(ctx);
+    const cameraX = 400 + t * 18;
+    scenery.draw(ctx, world, { x: cameraX, y: 0 }, t);
+    scenery.drawGround(ctx, world, cameraX, t);
+    scenery.drawOverlay(ctx);
   }
 
   // ---------- heroes ----------
@@ -580,11 +450,12 @@
     ctx.save();
     ctx.translate(sx, sy);
     if (b.map) {
-      drawLevelScenery(ctx, b.world, camera, t);
+      scenery.draw(ctx, b.world, camera, t);
       ctx.translate(-camera.x, VIEW_H - GROUND_Y + camera.y); // from here on: world x, height h at GROUND_Y - h
       levelArt.drawLevel(ctx, b, t, camera, GROUND_Y, paletteOf(b.world));
     } else {
-      drawScenery(ctx, b.world, camera.x, t);
+      scenery.draw(ctx, b.world, camera, t);
+      scenery.drawGround(ctx, b.world, camera.x, t);
       ctx.translate(parallaxOffset(camera.x, 2), 0); // from here on: world x, ground at GROUND_Y
       hazardArt.drawHazards(ctx, b, t, GROUND_Y, paletteOf(b.world), 'under');
     }
@@ -595,7 +466,7 @@
     if (!b.map) hazardArt.drawHazards(ctx, b, t, GROUND_Y, paletteOf(b.world), 'over');
     for (const f of fx.list) drawFx(ctx, f, t);
     ctx.restore();
-    drawOverlay(ctx);
+    scenery.drawOverlay(ctx);
   }
 
   SH.art = { VIEW_W, VIEW_H, GROUND_Y, parallaxOffset, rarityColor, drawBattle, drawBackdrop, paletteOf, resetEffects };

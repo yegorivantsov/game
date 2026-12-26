@@ -92,7 +92,7 @@
       roster: { melee: 'goblin', fast: 'wolf', ranged: 'imp', extra: null },
       boss: 'frostWitch',
       palette: {
-        sky: ['#4a78b8', '#9cc4e4', '#e4f0f8'],
+        sky: ['#12204a', '#3a6aa6', '#cfe8f4'],
         sunGlow: '#ffffff',
         sun: '#fffdf0',
         cloud: 'rgba(255,255,255,0.6)',
@@ -142,7 +142,7 @@
       roster: { melee: 'skeleton', fast: 'bat', ranged: 'mushroom', extra: 'imp' },
       boss: 'crystalSpider',
       palette: {
-        sky: ['#1a1060', '#4a2aa0', '#3a8ad8'],
+        sky: ['#1c0a38', '#4a2080', '#2a70b0'],
         sunGlow: '#6ae4ff',
         sun: '#c8f6ff',
         cloud: 'rgba(140,180,255,0.3)',
@@ -317,7 +317,7 @@
       roster: { melee: 'goblin', fast: 'wolf', ranged: 'mushroom', extra: 'imp' },
       boss: 'brambleQueen',
       palette: {
-        sky: ['#4a0a2a', '#c8305e', '#ff8a70'],
+        sky: ['#2a0a2e', '#7a2450', '#d87a68'],
         sunGlow: '#ffc8c0',
         sun: '#ffe4dc',
         cloud: 'rgba(255,200,220,0.5)',
