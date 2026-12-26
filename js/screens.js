@@ -23,7 +23,7 @@
   const heroLevel = (s, id) => (s.heroes[id] && s.heroes[id].level) || 0;
   const BOSS_TIP = 'Tip: replay levels for coins and chests, then upgrade your hero and weapon in the hub.';
   const SPEND_TIP = 'Tip: spend your coins on your hero or weapon in the hub.';
-  const DODGE_TIP = 'Tip: when the boss flashes red, jump or dash out of the way.';
+  const DODGE_TIP = 'Tip: when the boss flashes red, leave the red marks or jump over them.';
   const CHEST_SCALE = 1.35;
   const heroNow = (s) => heroLevel(s, s.selectedHero);
   const CHEST_Y = 510; // where the opening chest sits on the result / reveal screens

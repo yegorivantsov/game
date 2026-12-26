@@ -13,8 +13,10 @@
   10 Коралловые глубины (Coral Depths), 11 Облачное королевство (Cloud Kingdom), 12 Заводская башня (Clockwork Tower),
   13 Терновая крепость (Bramble Keep), 14 Сердце вулкана (Volcano Heart), 15 Цитадель теней (Shadow Citadel).
   Названия в самой игре английские.
-- 15 боссов, по одному в каждом мире: Ancient Troll, Marsh Snapper, Magma Golem, Frost Witch, Dune Lion, Crystal Golem, Storm Caller,
-  Grave Troll, Thunder Ape, Coral Colossus, Sky Queen, Clockwork Titan, Bramble King, Lava Hound, Shadow Lord.
+- 15 боссов, по одному в каждом мире, и все разные: Ancient Troll, Swamp Crocodile, Magma Golem, Frost Witch, Sand Scorpion,
+  Crystal Spider, Storm Eagle, Bone Reaper, Temple Ape, Deep Kraken, Sky Dragon, Clockwork Titan, Bramble Queen, Three-headed Hound,
+  Shadow Lord. У каждого свой вид, своя манера двигаться и две свои атаки. Атака всегда сначала отмечена красным: из красного
+  пятна нужно выйти, а полосу, по которой что-то катится, перепрыгнуть.
 - 6 героев, у каждого своё оружие и спецприём: Лирел (лук, «Дождь стрел»), Мерлон (посох, «Огненный шар»), Бронн (меч, «Рывок со щитом»),
   Рикс (кинжалы, «Шаг в тень»), Алда (копьё, «Вихрь»), Грок (топор, «Удар о землю»). Все шестеро открыты с самого начала.
 - Камни и гнёзда: чем выше редкость оружия, тем больше гнёзд для камней (урон, крит, здоровье, скорость).
@@ -91,17 +93,18 @@ npm run e2e                             # тест в браузере (Playwrig
 
 | Файл | Что внутри |
 | --- | --- |
-| `js/worlds.js` | таблицы `WORLDS` (название, палитра, состав врагов, босс) и `BOSSES` (тип босса, оттенок, особенности) |
+| `js/worlds.js` | таблица `WORLDS` (название, палитра, состав врагов, босс) |
+| `js/boss_list.js` | 15 боссов: размер, здоровье, урон, как двигается, атаки и их числа |
 | `js/levels.js` | карты 15 уровней, нарисованные текстом |
 | `js/data.js` | герои, оружие, враги, редкости, экономика; список уровней |
 | `js/rules.js`, `js/economy.js`, `js/save.js` | числа и формулы, сундуки, награды, сохранение v3 и перенос со старых версий |
 | `js/platform.js`, `js/platform_goals.js` | движение по платформам; задания уровня, опасности, флажки, дверь |
 | `js/level_view.js`, `js/art_platform.js` | камера, строка задания и стрелка; рисование карты |
 | `js/combat.js` | бой (шаги симуляции, `TUNING`); обычные враги |
-| `js/bosses.js` | ИИ боссов: четыре типа (troll, golem, sorcerer, beast) |
+| `js/bosses.js`, `js/boss_moves.js`, `js/hazards.js` | поведение боссов, виды атак, отмеченные красным зоны |
 | `js/specials.js` | спецприёмы героев и их названия |
 | `js/draw.js`, `js/art.js` | рисование: перо, сцена, герои, враги, эффекты |
-| `js/sprites.js` | спрайты новых врагов и боссов, снаряды |
+| `js/sprites.js`, `js/art_bosses.js`, `js/art_hazards.js` | спрайты новых врагов и боссов, рисование атак |
 | `js/sprites_heroes.js` | снаряжение шести героев, шесть видов оружия, эффекты спецприёмов |
 | `js/flow.js`, `js/actions.js`, `js/hub.js`, `js/screens.js`, `js/ui.js`, `js/main.js` | экраны, действия меню, цикл игры |
 | `tools/sim.js`, `tools/bot.js`, `tools/reach.js` | баланс боссов, бот, проверка проходимости уровней |
@@ -109,17 +112,17 @@ npm run e2e                             # тест в браузере (Playwrig
 
 ### Как изменить уровень, добавить героя или оружие
 
-Все числа и таблицы лежат в `js/data.js` (герои, оружие, враги, редкости, экономика), `js/worlds.js` (миры и боссы) и `js/levels.js` (карты).
+Все числа и таблицы лежат в `js/data.js` (герои, оружие, враги, редкости, экономика), `js/worlds.js` (миры), `js/boss_list.js` (боссы) и `js/levels.js` (карты).
 
 - Уровень: поправьте карту в `js/levels.js` (значки описаны в `docs/superpowers/specs/2026-12-26-platform-levels-design.md`) и проверьте
-  `node tools/reach.js N --show`. Враги уровня берутся из `roster` его мира в `WORLDS`, босс из `WORLDS` и `BOSSES` (в том же порядке).
+  `node tools/reach.js N --show`. Враги уровня берутся из `roster` его мира в `WORLDS`, босс из поля `boss` мира (запись с тем же `id` в `js/boss_list.js`).
 - Герой: добавьте запись в `HEROES` (`id`, `name`, `cls` (`light`, `medium` или `heavy`: два героя каждого класса, hp растёт от лёгкого к тяжёлому, скорость наоборот), `hp`, `speed`, `armor`, `ownWeapon`, `special`, `colors`).
   Обязательно добавьте рисунок в таблицу `GEAR` в `js/sprites_heroes.js` с тем же `id`; без неё отрисовка упадёт
   (тест в `tests/art.test.js` это поймает).
   Новый `special` нужно реализовать в `js/specials.js` (функция `use` и имя в `NAMES`) и нарисовать в `SPECIAL_ART` (`js/sprites_heroes.js`).
 - Оружие: добавьте запись в `WEAPONS` (`type`, `name`, `baseDamage`, `reach`, `ranged`, `cooldown`) и рисунок в `WEAPON_ART` в `js/sprites_heroes.js`.
 - Враг: запись в `ENEMIES` (роль `melee`, `fast` или `ranged`), плюс `ENEMY_ART` в `js/sprites.js` (или `js/art.js`) и `ENEMY_BODY`, `ENEMY_REACH`, `ENEMY_COOLDOWN` в `TUNING` (`js/combat.js`);
-  без них тесты и бой упадут сразу. Новый тип босса: запись в `ENEMIES` с ролью `boss`, ИИ в `ARCHETYPES` (`js/bosses.js`) и рисунок.
+  без них тесты и бой упадут сразу. Новый босс: запись в `js/boss_list.js` и рисунок в `js/art_bosses.js`; новый вид атаки: в `TYPES` (`js/boss_moves.js`).
 - После правок запустите `npm test`, `npm run sim -- --check` и `npm run e2e`.
 
 ## English
@@ -132,8 +135,10 @@ no build step). It is a demo of a bigger game: 15 platform levels, 15 bosses, 6 
 - 15 levels, each in its own world: 1 Dark Forest, 2 Sunken Marsh, 3 Ember Caves, 4 Frost Peaks,
   5 Golden Dunes, 6 Crystal Mines, 7 Storm Cliffs, 8 Moonlit Graveyard, 9 Jungle Ruins, 10 Coral Depths, 11 Cloud Kingdom,
   12 Clockwork Tower, 13 Bramble Keep, 14 Volcano Heart, 15 Shadow Citadel.
-- 15 bosses, one per world: Ancient Troll, Marsh Snapper, Magma Golem, Frost Witch, Dune Lion, Crystal Golem, Storm Caller, Grave Troll,
-  Thunder Ape, Coral Colossus, Sky Queen, Clockwork Titan, Bramble King, Lava Hound, Shadow Lord.
+- 15 bosses, one per world, all different: Ancient Troll, Swamp Crocodile, Magma Golem, Frost Witch, Sand Scorpion, Crystal Spider,
+  Storm Eagle, Bone Reaper, Temple Ape, Deep Kraken, Sky Dragon, Clockwork Titan, Bramble Queen, Three-headed Hound, Shadow Lord. Each
+  has its own shape, way of moving and two attacks of its own. Every attack is marked in red first: walk out of a red spot, jump a red
+  lane that something rolls along.
 - 6 heroes, each with their own weapon and special: Lirel (bow, Arrow Rain), Merlon (staff, Fireball), Bronn (sword, Shield Charge),
   Rix (daggers, Shadow Step), Alda (spear, Whirlwind), Grokh (axe, Ground Quake). All six are unlocked from the start.
 - Stones and sockets (higher weapon rarity = more sockets; damage, crit, health, speed), 8 rarities (Normal to Special), a chest shop,
@@ -183,21 +188,22 @@ on reaching that level. `--check` exits 1 when a hero wins fewer than half of it
 `--runs R` (fights per cell, 20 by default), `--seed-offset K` (seeds K+1..K+R). `node tools/reach.js [level] [--show]` checks that a level can
 be finished and everything on it reached (real engine moves, no enemies).
 
-**Files:** `js/worlds.js` (the `WORLDS` and `BOSSES` tables), `js/levels.js` (the 15 maps drawn as text), `js/data.js` (heroes, weapons,
+**Files:** `js/worlds.js` (the `WORLDS` table), `js/boss_list.js` (the 15 bosses and their numbers), `js/levels.js` (the 15 maps drawn as text), `js/data.js` (heroes, weapons,
 enemies, rarities, economy), `js/rules.js` / `js/economy.js` / `js/save.js` (formulas, chests and rewards, save v3 and the older upgrades),
 `js/platform.js` / `js/platform_goals.js` (platform movement; objectives, hazards, flags, the door), `js/level_view.js` /
-`js/art_platform.js` (camera, objective line and arrow; drawing the map), `js/combat.js` (the battle and regular enemies), `js/bosses.js` (boss
-AI: troll, golem, sorcerer, beast), `js/specials.js` (hero specials), `js/draw.js` and `js/art.js` (drawing), `js/sprites.js` (newer enemy and
-boss sprites, projectiles), `js/sprites_heroes.js` (hero gear, the six weapons, special effects), `js/flow.js` / `js/actions.js` / `js/hub.js` /
+`js/art_platform.js` (camera, objective line and arrow; drawing the map), `js/combat.js` (the battle and regular enemies), `js/bosses.js` (how a boss
+behaves), `js/boss_moves.js` (the attack types), `js/hazards.js` (the marked red boxes), `js/specials.js` (hero specials), `js/draw.js` and `js/art.js` (drawing), `js/sprites.js` (newer enemy and
+boss sprites, projectiles), `js/art_bosses.js` / `js/art_hazards.js` (the other bosses; drawing the attacks), `js/sprites_heroes.js` (hero gear, the six weapons, special effects), `js/flow.js` / `js/actions.js` / `js/hub.js` /
 `js/screens.js` / `js/ui.js` / `js/main.js` (screens, menu actions, the loop), `tools/` (boss check, bot, reachability check) and `tests/`.
 
 **Extending:**
 
 - *A level:* edit its map in `js/levels.js` (the legend is in `docs/superpowers/specs/2026-12-26-platform-levels-design.md`) and check it
-  with `node tools/reach.js N --show`. Its enemies come from the world's `roster` in `WORLDS`, its boss from `WORLDS` and `BOSSES` (same order).
+  with `node tools/reach.js N --show`. Its enemies come from the world's `roster` in `WORLDS`, its boss from the world's `boss` field (the row with that id in `js/boss_list.js`).
 - *A hero:* a `HEROES` row (`id`, `name`, `cls` = `light` | `medium` | `heavy`: two heroes per class, hp rises and speed falls from light to heavy, `hp`, `speed`, `armor`, `ownWeapon`, `special`, `colors`), a `GEAR` entry in `js/sprites_heroes.js` with the same id, and for a new special move code in `js/specials.js` (`use` and `NAMES`)
   plus a `SPECIAL_ART` entry.
 - *A weapon type:* a `WEAPONS` row and a `WEAPON_ART` entry in `js/sprites_heroes.js`.
 - *An enemy:* an `ENEMIES` row, an `ENEMY_ART` entry in `js/sprites.js` (or `js/art.js`) and `TUNING` entries (`ENEMY_BODY`, `ENEMY_REACH`,
-  `ENEMY_COOLDOWN` in `js/combat.js`). A new boss type also needs an `ARCHETYPES` entry in `js/bosses.js`.
+  `ENEMY_COOLDOWN` in `js/combat.js`). A new boss is a row in `js/boss_list.js` and a sprite in `js/art_bosses.js`; a new kind of attack goes into `TYPES`
+  (`js/boss_moves.js`).
 - After a change run `npm test`, `npm run sim -- --check` and `npm run e2e`.

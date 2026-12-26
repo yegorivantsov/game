@@ -252,14 +252,21 @@
       const dir = e.x >= W / 2 ? -1 : 1; // from the boss's side
       const hx = b.hero.x;
       const gap = api.clamp(hx + (hx < W / 2 ? m.gapAt : -m.gapAt), m.gapW / 2, W - m.gapW / 2);
-      const n = Math.ceil(W / seg);
-      for (let i = 0; i < n; i++) {
-        const x = dir > 0 ? i * seg : W - (i + 1) * seg;
-        if (x < gap + m.gapW / 2 && x + seg > gap - m.gapW / 2) continue;
-        add(b, e, { kind: m.kind, x, w: seg, h: m.h, delay: m.windup + i * m.step, life: m.life, damage: e.damage * m.mult, dodge: 'move' });
+      // strips on both sides of the gap, lit one after another from the boss's side
+      const strips = [];
+      for (let r = gap - m.gapW / 2; r > 0; r -= seg) strips.push([Math.max(0, r - seg), r]);
+      for (let l = gap + m.gapW / 2; l < W; l += seg) strips.push([l, Math.min(W, l + seg)]);
+      strips.sort((p, q) => dir * (p[0] - q[0]));
+      const reach = dir > 0 ? (p) => p[0] : (p) => W - p[1]; // how far from where the fire starts
+      for (const p of strips) {
+        const delay = m.windup + (reach(p) / seg) * m.step;
+        add(b, e, { kind: m.kind, x: p[0], w: p[1] - p[0], h: m.h, delay, life: m.life, damage: e.damage * m.mult, dodge: 'move' });
       }
-      Object.assign(e.act, { x0: e.x, from: dir > 0 ? hw : W - hw, dir, cross: (n - 1) * m.step });
-      return (n - 1) * m.step + m.life;
+      const cross = (W / seg) * m.step;
+      // the flame-breather crosses the stretch around the hero, so he is seen while it burns
+      const from = api.clamp(hx - dir * 560, hw, W - hw);
+      Object.assign(e.act, { x0: e.x, from, to: api.clamp(hx + dir * 560, hw, W - hw), dir, cross });
+      return cross + m.life;
     },
     tick(b, e, m, api, t) {
       const a = e.act;
@@ -268,9 +275,8 @@
         e.x = a.x0 + (a.from - a.x0) * k;
         e.y = m.fly * k;
       } else {
-        const hw = api.body(e.type).hw;
-        e.x = a.from + a.dir * (api.TUNING.ARENA_W - 2 * hw) * Math.min(1, (t - a.windup) / a.cross);
-        e.y = m.fly;
+        e.x = a.from + (a.to - a.from) * Math.min(1, (t - a.windup) / a.cross);
+        e.y = m.fly * Math.min(1, (a.windup + a.duration - t) / 0.5); // and comes down at the end
       }
       e.facing = a.dir;
     },
@@ -321,7 +327,7 @@
       for (const d of dirs) {
         for (let i = 0; i < 14; i++) {
           const cx = e.x + d * (api.body(e.type).hw + 20 + i * m.step);
-          if (cx < 0 || cx > W) break;
+          if (cx < -m.w / 2 || cx > W + m.w / 2) break; // the last one comes up right at the wall
           add(b, e, { kind: m.kind, cx, w: m.w, h: m.h, delay: m.windup + i * m.stagger, life: m.life, damage: e.damage * m.mult, dodge: 'jump' });
           longest = Math.max(longest, i);
         }

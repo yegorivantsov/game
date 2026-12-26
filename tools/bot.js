@@ -95,6 +95,21 @@ function safeSpot(zones, x) {
   return free.sort((p, q) => cost(p) - cost(q))[0];
 }
 
+// Where the hero will stand `delay` from now: a player knows which keys he has already pressed.
+function whereNext(b, m, delay) {
+  const walk = (keys) => (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  let x = b.hero.x;
+  let t = b.time;
+  let keys = m.current;
+  for (const q of m.queue) {
+    x += walk(keys) * b.stats.speed * Math.max(0, q.due - t);
+    t = Math.max(t, q.due);
+    keys = q.input;
+  }
+  x += walk(keys) * b.stats.speed * Math.max(0, b.time + delay - t);
+  return Math.max(TUNING.HERO_HALF_W, Math.min(TUNING.ARENA_W - TUNING.HERO_HALF_W, x));
+}
+
 // What the player would press right now, given the battle as it is. Each enemy attack is judged
 // once, when its windup is first seen: for MISPLAY_CHANCE of them the player fails to react.
 function decide(b, m, rng, profile) {
@@ -159,20 +174,22 @@ function decide(b, m, rng, profile) {
     if (!harmful(z) || !seen(z)) continue;
     if (z.dodge === 'stay' && z.warn - b.time < 1) keepDown = true;
     else if (z.dodge === 'jump') {
-      if (z.vx && arrival(b, z) < delay + 0.9) brace = true;
+      const near = !z.vx && z.warn - b.time < delay + 0.5 && Math.abs(z.x + z.w / 2 - h.x) < 130;
+      if (near || (z.vx && arrival(b, z) < delay + 0.9)) brace = true;
       if (jumpNow(b, z, delay)) input.jump = true; // if he is still in the air, the press waits for him
     }
   }
 
   const zones = marked(b, seen);
-  if (inside(zones, h.x)) {
+  const px = whereNext(b, m, delay); // where he will be when what he presses now takes effect
+  if (inside(zones, px)) {
     // out of the marked floor first; everything else waits
-    const to = safeSpot(zones, h.x);
+    const to = safeSpot(zones, px);
     if (to !== undefined) {
-      input.left = to < h.x;
-      input.right = to > h.x;
-      const soon = Math.min(...zones.filter((z) => inside([z], h.x)).map((z) => z.warn - b.time));
-      input.dash = h.dashCd <= delay && soon - delay < Math.abs(to - h.x) / SPEED;
+      input.left = to < px;
+      input.right = to > px;
+      const soon = Math.min(...zones.filter((z) => inside([z], px)).map((z) => z.warn - b.time));
+      input.dash = h.dashCd <= delay && Math.abs(to - px) > 100 && soon - delay < Math.abs(to - px) / SPEED;
     }
     if (keepDown) input.jump = false;
     return input;
@@ -198,8 +215,7 @@ function decide(b, m, rng, profile) {
     if (dist > s.reach + hw - 20) move = dir;
   }
   if (brace) move = 0;
-  // never walk into a mark (his keys take `delay` to change, so he looks that much further ahead)
-  if (move !== 0 && inside(zones, h.x + move * (s.speed * delay + 30))) move = 0;
+  if (move !== 0 && inside(zones, px + move * 25)) move = 0; // never walk into a mark
   if (move === 0 && h.facing !== dir) move = dir; // turn to face the target
   input.right = move > 0;
   input.left = move < 0;

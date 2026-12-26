@@ -103,6 +103,8 @@ function play(b, e, move, keys = () => ({})) {
       born.push(z);
     }
     for (let k = hurtsIn(b); k > 0; k--) out.hurts.push(b.time);
+    // hatched goblins are ordinary enemies with tests of their own; here only the boss's marks may hurt
+    for (const x of b.enemies) if (x.minion && !x.decoy) x.state = 'dead';
     if (e.state === 'idle' && !b.hazards.length && !b.projectiles.length) return out;
   }
   assert.fail(`${e.type}/${move}: the move never ends`);
@@ -324,4 +326,99 @@ test('a slow and an icy floor wear off', () => {
   const normal = walk(30);
   assert.ok(Math.abs(slow - normal * TUNING.SLOW_FACTOR) < 1, `${slow} vs ${normal}`);
   assert.ok(TUNING.SLOW_FACTOR >= 0.5 && TUNING.SLOW_TIME <= 2.5);
+});
+
+test('the fifteen fights are all different: no two bosses share their pair of signature attacks, nor any attack', () => {
+  const signature = (d) => d.moves.filter((m) => !m.extra).map((m) => m.id);
+  for (const d of data.BOSSES) assert.ok(signature(d).length >= 2, `${d.id} has two signature attacks`);
+  assert.equal(new Set(data.BOSSES.map((d) => signature(d).sort().join())).size, 15);
+  const all = data.BOSSES.flatMap((d) => d.moves.map((m) => m.id));
+  assert.equal(new Set(all).size, all.length);
+  // and they do not all get about the same way, nor look the same size
+  assert.deepEqual([...new Set(data.BOSSES.map((d) => d.movement.style))].sort(), ['blink', 'fly', 'hop', 'rooted', 'walk']);
+  assert.equal(new Set(data.BOSSES.map((d) => `${d.body.hw}x${d.body.h}`)).size, 15);
+});
+
+test('the special tricks of the last seven: leap to a platform, the kraken stays, the laser has two heights, pods hatch', () => {
+  const at = (id) => data.BOSSES.findIndex((d) => d.id === id) + 1;
+  const run = (b, seconds, keys = {}) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      b.enemies[0].cd = 99;
+      combat.stepBattle(b, keys, 1 / 60);
+    }
+  };
+  const mk = (id) => {
+    const b = combat.createBattle({ heroId: 'bronn', levelIndex: at(id), seed: 3 });
+    b.hero.hp = b.hero.maxHp = 1e9;
+    return [b, b.enemies[0]];
+  };
+  // the ape comes down on the hero's platform and stays up there
+  const [b, ape] = mk('templeApe');
+  const p = b.arena.platforms[0];
+  Object.assign(b.hero, { x: p.x + p.w / 2, y: p.y, onGround: true, support: p.id });
+  combat.startMove(b, ape, 'greatLeap');
+  run(b, 3);
+  assert.equal(Math.round(ape.y), p.y);
+  // a rooted boss does not move when hit or left alone
+  const [k, kraken] = mk('deepKraken');
+  const x = kraken.x;
+  k.hero.x = x - 160;
+  k.hero.facing = 1;
+  for (let i = 0; i < 600; i++) combat.stepBattle(k, { attack: true }, 1 / 60);
+  assert.equal(kraken.x, x);
+  // the laser comes at head height or at foot height
+  const heights = new Set();
+  for (let seed = 1; seed <= 20; seed++) {
+    const c = combat.createBattle({ heroId: 'bronn', levelIndex: at('clockworkTitan'), seed });
+    combat.startMove(c, c.enemies[0], 'laserLine');
+    heights.add(`${c.hazards[0].y}:${c.hazards[0].dodge}`);
+  }
+  assert.deepEqual([...heights].sort(), ['0:jump', '84:stay']);
+  // seed pods hatch goblins, never more than two
+  const [s, queen] = mk('brambleQueen');
+  for (let i = 0; i < 3; i++) {
+    combat.startMove(s, queen, 'seedPods');
+    run(s, 4);
+  }
+  assert.equal(s.enemies.filter((e) => e.minion).length, 2);
+});
+
+test('the Shadow Lord makes shadows (one more below half health) that vanish at a touch, and only he matters', () => {
+  const at = data.BOSSES.findIndex((d) => d.id === 'shadowLord') + 1;
+  for (const [hp, shadows, orbs] of [[1, 2, 5], [0.4, 3, 10]]) {
+    const b = combat.createBattle({ heroId: 'bronn', levelIndex: at, seed: 3 });
+    b.hero.hp = b.hero.maxHp = 1e9;
+    b.hero.x = 800;
+    const boss = b.enemies[0];
+    boss.hp = boss.maxHp * hp;
+    boss.phase = hp < 0.5 ? 2 : 1;
+    combat.startMove(b, boss, 'shadowCopies');
+    const copies = b.enemies.filter((e) => e.decoy);
+    assert.equal(copies.length, shadows);
+    assert.ok(copies.every((d) => d.type === boss.type && d.hp === 1 && d.windupTotal === boss.windupTotal));
+    // one swing is enough for a shadow
+    const d = copies[0];
+    b.hero.x = d.x - 60;
+    b.hero.facing = 1;
+    combat.stepBattle(b, { attack: true }, 1 / 60);
+    for (let i = 0; i < 20; i++) combat.stepBattle(b, {}, 1 / 60);
+    assert.equal(d.state, 'dead');
+    assert.ok(boss.state !== 'dead');
+    // left alone they fade by themselves
+    for (let i = 0; i < 60 * 12; i++) {
+      boss.cd = 99;
+      combat.stepBattle(b, {}, 1 / 60);
+    }
+    assert.equal(b.enemies.filter((e) => e.decoy && e.state !== 'dead').length, 0);
+    // the dark orbs: a second rain follows below half health
+    b.hero.x = 800;
+    combat.startMove(b, boss, 'darkOrbs');
+    let marks = new Set(b.hazards.map((z) => z.id));
+    for (let i = 0; i < 60 * 6; i++) {
+      boss.cd = 99;
+      combat.stepBattle(b, {}, 1 / 60);
+      for (const z of b.hazards) marks.add(z.id);
+    }
+    assert.equal(marks.size, orbs);
+  }
 });

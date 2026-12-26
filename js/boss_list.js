@@ -3,6 +3,7 @@
 // body: half width and height of the hit box. tint: the hue its sprite is mixed with ({color, k}) or null.
 // hp: multiplier on a boss's base health; damage: its base hit (each move multiplies it); cooldown: rest between attacks.
 // movement.style: 'walk' | 'rooted' | 'fly' | 'blink' | 'hop'. arena: up to 3 one-way platforms {x, y (top), w}.
+// spawnX: where a boss who does not come in from the far end stands.
 // moves: {id, type (boss_moves.js), windup (s of warning), near / far (only within that distance), extra (not one of
 // the two signature attacks), minPhase, ...the type's numbers}.
 (function (root) {
@@ -17,12 +18,12 @@
       body: { hw: 55, h: 140 },
       tint: null,
       hp: 1,
-      damage: 5.6,
+      damage: 5.8,
       cooldown: 1.3,
       movement: { style: 'walk', speed: 150, stand: 130 },
       moves: [
         { id: 'clubSlam', type: 'slam', windup: 1.0, far: 520, w: 320, h: 40, mult: 1.3, waveW: 44, waveH: 34, speed: 320, range: 520, waveMult: 1 },
-        { id: 'rockThrow', type: 'spots', windup: 1.1, near: 200, kind: 'rock', from: 'boss', at: [0], more: [220], stagger: 0.35, w: 130, h: 90, mult: 1.2 },
+        { id: 'rockThrow', type: 'spots', windup: 1.1, near: 200, kind: 'rock', from: 'boss', at: [0], more: [260], stagger: 0.35, w: 130, h: 90, mult: 1.2 },
       ],
     },
     {
@@ -31,7 +32,7 @@
       body: { hw: 95, h: 62 },
       tint: hue('#3a8a4a', 0.15),
       hp: 1,
-      damage: 4.5,
+      damage: 3.8,
       cooldown: 1.3,
       movement: { style: 'walk', speed: 120, stand: 190 },
       moves: [
@@ -45,7 +46,7 @@
       body: { hw: 62, h: 150 },
       tint: hue('#ff6a1a'),
       hp: 0.76,
-      damage: 3.7,
+      damage: 4,
       cooldown: 1.3,
       movement: { style: 'walk', speed: 90, stand: 220 },
       moves: [
@@ -70,11 +71,11 @@
       body: { hw: 34, h: 150 },
       tint: hue('#7ac8ff'),
       hp: 0.65,
-      damage: 5.2,
+      damage: 6,
       cooldown: 1.2,
       movement: { style: 'blink', speed: 60, stand: 340, near: 120, every: 9 },
       moves: [
-        { id: 'icicleFall', type: 'spots', windup: 1.1, kind: 'icicle', at: [0, -180, 180], more: [-360, 360], stagger: 0.15, w: 80, h: 230, mult: 1.1 },
+        { id: 'icicleFall', type: 'spots', windup: 1.1, kind: 'icicle', at: [0, -220, 220], more: [-440, 440], stagger: 0.15, w: 80, h: 230, mult: 1.1 },
         { id: 'frostFloor', type: 'floor', windup: 1.4, kind: 'frost', h: 30, ice: 5, mult: 0.9 },
       ],
     },
@@ -84,12 +85,12 @@
       body: { hw: 70, h: 90 },
       tint: hue('#e8a030', 0.2),
       hp: 0.84,
-      damage: 4.8,
+      damage: 5.4,
       cooldown: 1.2,
       movement: { style: 'walk', speed: 110, stand: 230 },
       moves: [
         { id: 'burrowPop', type: 'jump', mode: 'burrow', windup: 1.6, kind: 'burrow', track: 0.6, w: 170, h: 140, mult: 1.5, recover: 1.1 },
-        { id: 'stingRain', type: 'spots', windup: 1.0, kind: 'sting', from: 'boss', at: [0, 190, -190], more: [380, -380], stagger: 0.3, w: 90, h: 80, mult: 1 },
+        { id: 'stingRain', type: 'spots', windup: 1.0, kind: 'sting', from: 'boss', at: [0, 220, -220], more: [440, -440], stagger: 0.3, w: 90, h: 80, mult: 1 },
       ],
     },
     {
@@ -112,7 +113,7 @@
       body: { hw: 65, h: 80 },
       tint: hue('#6a7ac8', 0.2),
       hp: 0.6,
-      damage: 4.4,
+      damage: 5.3,
       cooldown: 1.2,
       movement: { style: 'fly', speed: 150, stand: 130, every: 6, flight: 0.9, peak: 190 },
       moves: [
@@ -126,7 +127,7 @@
       body: { hw: 32, h: 130 },
       tint: hue('#8a7ab8', 0.2),
       hp: 0.95,
-      damage: 4.4,
+      damage: 3.8,
       cooldown: 1.3,
       movement: { style: 'blink', speed: 70, stand: 330, near: 0, every: 5 },
       moves: [
@@ -135,18 +136,124 @@
         { id: 'raiseSkeleton', type: 'summon', windup: 1.0, kind: 'raise', enemy: 'skeleton', cap: 1, mult: 0.9, extra: true, minPhase: 2 },
       ],
     },
+    {
+      id: 'templeApe',
+      name: 'Temple Ape',
+      body: { hw: 60, h: 120 },
+      tint: hue('#c87a2a', 0.2),
+      hp: 0.62,
+      damage: 3.8,
+      cooldown: 1.2,
+      movement: { style: 'hop', speed: 0, stand: 180, every: 2.6, leap: 280 },
+      arena: [
+        { x: 360, y: 128, w: 240 },
+        { x: 1000, y: 128, w: 240 },
+      ],
+      moves: [
+        { id: 'greatLeap', type: 'jump', mode: 'leap', windup: 1.4, kind: 'leap', track: 0.5, arc: 260, w: 240, h: 90, mult: 1.5 },
+        { id: 'boulderRoll', type: 'roll', windup: 1.0, kind: 'boulder', count: 2, more: 1, gap: 1, speed: 280, w: 60, h: 60, mult: 1.2 },
+      ],
+    },
+    {
+      id: 'deepKraken',
+      name: 'Deep Kraken',
+      body: { hw: 110, h: 170 },
+      tint: hue('#4a3ac8', 0.2),
+      hp: 1,
+      damage: 3.5,
+      cooldown: 1.2,
+      spawnX: 1330,
+      movement: { style: 'rooted', speed: 0 },
+      moves: [
+        { id: 'tentacleRise', type: 'spots', windup: 1.2, kind: 'tentacle', at: [0, -260, 260], more: [-520, 520], w: 100, h: 230, life: 0.8, mult: 1.3 },
+        { id: 'inkBlobs', type: 'roll', windup: 1.0, kind: 'ink', count: 2, more: 1, gap: 0.9, speed: 260, w: 46, h: 46, mult: 1, effect: 'slow' },
+      ],
+    },
+    {
+      id: 'skyDragon',
+      name: 'Sky Dragon',
+      body: { hw: 100, h: 120 },
+      tint: hue('#e83a2a', 0.15),
+      hp: 0.6,
+      damage: 4.3,
+      cooldown: 1.2,
+      movement: { style: 'fly', speed: 160, stand: 130, every: 9, flight: 1.1, peak: 230 },
+      moves: [
+        { id: 'fireSweep', type: 'sweep', windup: 1.6, kind: 'fire', fly: 220, step: 0.08, life: 0.6, h: 90, gapAt: 190, gapW: 280, mult: 1.3 },
+        { id: 'wingGust', type: 'roll', windup: 1.0, kind: 'gust', count: 1, speed: 480, w: 70, h: 90, mult: 0.8, effect: 'push' },
+      ],
+    },
+    {
+      id: 'clockworkTitan',
+      name: 'Clockwork Titan',
+      body: { hw: 75, h: 175 },
+      tint: hue('#c8903a', 0.2),
+      hp: 0.9,
+      damage: 5,
+      cooldown: 1.3,
+      movement: { style: 'walk', speed: 70, stand: 260 },
+      moves: [
+        { id: 'sawGears', type: 'roll', windup: 1.1, kind: 'saw', count: 2, more: 1, gap: 1, speed: 340, w: 60, h: 56, mult: 1.2 },
+        { id: 'laserLine', type: 'laser', windup: 1.4, kind: 'laser', headY: 84, headH: 50, footH: 34, mult: 1.4 },
+      ],
+    },
+    {
+      id: 'brambleQueen',
+      name: 'Bramble Queen',
+      body: { hw: 50, h: 165 },
+      tint: hue('#2aa84a', 0.2),
+      hp: 0.9,
+      damage: 3.85,
+      cooldown: 1.3,
+      spawnX: 1250,
+      movement: { style: 'rooted', speed: 0 },
+      moves: [
+        { id: 'vineMarch', type: 'march', windup: 1.0, kind: 'vine', step: 95, stagger: 0.14, life: 0.35, w: 60, h: 60, both: true, mult: 1.2 },
+        {
+          id: 'seedPods',
+          type: 'spots',
+          windup: 1.2,
+          kind: 'seed',
+          from: 'boss',
+          at: [0, 240],
+          more: [-240],
+          stagger: 0.3,
+          w: 100,
+          h: 90,
+          mult: 1,
+          spawn: { enemy: 'goblin', cap: 2, mult: 0.8 },
+        },
+      ],
+    },
+    {
+      id: 'threeHeadedHound',
+      name: 'Three-headed Hound',
+      body: { hw: 75, h: 100 },
+      tint: hue('#c83a1a', 0.2),
+      hp: 0.9,
+      damage: 4.1,
+      cooldown: 1.2,
+      movement: { style: 'walk', speed: 170, stand: 220 },
+      moves: [
+        { id: 'fireFan', type: 'spots', windup: 1.0, kind: 'fireball', from: 'boss', at: [0, -240, 240], more: [-480, 480], w: 90, h: 80, mult: 1.1 },
+        { id: 'doubleCharge', type: 'rush', windup: 1.0, far: 700, kind: 'charge', speed: 560, dist: 480, hitH: 80, mult: 1.3, repeats: 2, again: 0.9 },
+      ],
+    },
+    {
+      id: 'shadowLord',
+      name: 'Shadow Lord',
+      body: { hw: 38, h: 150 },
+      tint: hue('#8a2ac8', 0.2),
+      hp: 0.68,
+      damage: 3.55,
+      cooldown: 1.3,
+      movement: { style: 'blink', speed: 60, stand: 320, near: 110, every: 8 },
+      moves: [
+        { id: 'shadowCopies', type: 'copies', windup: 1.2, kind: 'shadowbolt', speed: 300, apart: 1.1, w: 46, h: 50, mult: 1.1 },
+        { id: 'darkOrbs', type: 'spots', windup: 1.1, kind: 'orb', at: [0, -230, 230, -460, 460], stagger: 0.2, w: 90, h: 70, mult: 1.2, wave2: 1 },
+      ],
+    },
   ];
-
-  // Temporary stand-ins until worlds 9-15 get their own bosses.
-  [
-    ['templeApe', 'Temple Ape'],
-    ['deepKraken', 'Deep Kraken'],
-    ['skyDragon', 'Sky Dragon'],
-    ['clockworkTitan', 'Clockwork Titan'],
-    ['brambleQueen', 'Bramble Queen'],
-    ['threeHeadedHound', 'Three-headed Hound'],
-    ['shadowLord', 'Shadow Lord'],
-  ].forEach(([id, name], i) => BOSSES.push({ ...BOSSES[i + 1], id, name }));
 
   function byId(id) {
     const d = BOSSES.find((x) => x.id === id);

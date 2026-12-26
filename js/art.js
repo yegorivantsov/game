@@ -427,14 +427,15 @@
         ctx.stroke();
       }
     }
-    const big = boss || !!e.decoy; // a shadow wears the same bar as its boss
+    const big = boss || !!e.decoy; // a shadow wears the same bar as its boss, so the bar gives nothing away
+    const shown = e.decoy ? b.enemies.find((x) => x.type === e.type && !x.decoy) || e : e;
     if (e.hp < e.maxHp || big) {
       const w = big ? 120 : 46;
       const y = GROUND_Y - e.y - bd.h - (big ? 34 : 16);
       ctx.fillStyle = INK;
       ctx.fillRect(e.x - w / 2 - 2, y - 2, w + 4, 9);
       ctx.fillStyle = '#e04040';
-      ctx.fillRect(e.x - w / 2, y, w * clamp(e.hp / e.maxHp, 0, 1), 5);
+      ctx.fillRect(e.x - w / 2, y, w * clamp(shown.hp / shown.maxHp, 0, 1), 5);
     }
     if (winding) drawBadge(ctx, e.x, GROUND_Y - e.y - bd.h - (big ? 62 : 40), t);
   }

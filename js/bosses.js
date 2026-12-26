@@ -124,7 +124,7 @@
   // ---------- the run of a move ----------
 
   function finish(b, e, def, api) {
-    if (moveOf(def, e.act.move).fly) e.hopAt = 0; // after a swoop it soars straight back to the hero
+    if (moveOf(def, e.act.move).fly) e.hopAt = 0; // after a swoop or a fire run it soars straight back to the hero
     e.y = e.act.ty || 0; // a leap onto a platform stays up there
     Object.assign(e, { state: 'idle', attack: null, act: null, hidden: false });
     e.cd = def.cooldown + api.rand(b) * TUNING.BOSS_REST_JITTER;

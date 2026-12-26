@@ -280,6 +280,15 @@ test('a warning covers the marked place, and a travelling one its whole lane', (
   }
 });
 
+test('a shadow cannot be told from the Shadow Lord by the health bar', () => {
+  const b = enemyBattle('shadowLord', 'windup', 'shadowCopies', { level: 15 });
+  const boss = b.enemies.find((e) => !e.decoy);
+  boss.hp = boss.maxHp / 2;
+  const bars = drawOnce(b, 1.0).filter((c) => c[0] === 'fillRect' && c[4] === 5);
+  assert.ok(bars.length >= 3, `${bars.length} bars`);
+  assert.equal(new Set(bars.map((c) => Math.round(c[3]))).size, 1, JSON.stringify(bars));
+});
+
 test('a hidden boss is not drawn, an airborne one is drawn above the ground, a landing shakes the screen', () => {
   const b = enemyBattle('templeApe', 'idle', null, { level: 9 });
   const e = b.enemies[0];
