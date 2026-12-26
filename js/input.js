@@ -6,7 +6,7 @@
 
   const LEFT = ['ArrowLeft', 'KeyA'];
   const RIGHT = ['ArrowRight', 'KeyD'];
-  const JUMP = ['Space'];
+  const JUMP = ['Space', 'ArrowUp', 'KeyW'];
   const ATTACK = ['KeyJ'];
   const DASH = ['KeyK'];
   const SPECIAL = ['KeyL'];

@@ -146,7 +146,7 @@ no build step). It is a demo of a bigger game: 15 platform levels, 15 bosses, 6 
 
 **A level** has two parts: a climb over platforms to a door, then the boss in an arena. To open the door you stand on a button, hit a
 lever (J) or collect three crystals; the top of the screen says which, and a yellow arrow shows the way. On the way there are one-way
-platforms (jump up through them, Down + Space to drop), crumbling and moving platforms, lifts, ice, springs, spikes, water and lava, coins and
+platforms (jump up through them, Down + Space or Up to drop), crumbling and moving platforms, lifts, ice, springs, spikes, water and lava, coins and
 flags. The climb cannot be lost: the hero goes back to the last flag. The boss fight starts at full health; after a defeat "Try again" starts
 right at the boss, and so does the map's button ("Back to the boss"), so you can upgrade in the hub first; this is remembered while the page
 stays open (after a reload the level is climbed again). The boss hits softer after each defeat. Beating the boss of level N opens level
@@ -162,8 +162,8 @@ Shadow Lord on level 15 shows "The End". **Replaying open levels** is the way to
 | Key | Action |
 | --- | --- |
 | Arrows or A / D | Move |
-| Space | Jump |
-| Down (arrow or S) + Space | Drop through a one-way platform |
+| Space or Up (arrow or W) | Jump |
+| Down (arrow or S) + Space or Up | Drop through a one-way platform |
 | J | Attack (3-hit combo) |
 | K | Dash |
 | L | Hero special |

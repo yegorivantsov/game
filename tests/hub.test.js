@@ -146,3 +146,14 @@ test('the defeat screen: the way back to the boss, and a tip that fits what the 
   app.save.progress.highestLevel = 2;
   assert.match(words(app), /replay levels/i);
 });
+
+test('pausing a climb warns that quitting starts it over; the boss pause does not', () => {
+  const app = appFor(15, 1);
+  app.screen = 'battle';
+  app.paused = true;
+  const quit = () => screens.build(app).items.find((it) => it.id === 'quit').label;
+  app.battle = { map: {} };
+  assert.equal(quit(), 'Quit (climb starts over)');
+  app.battle = { map: null };
+  assert.equal(quit(), 'Quit to hub');
+});

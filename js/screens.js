@@ -111,8 +111,8 @@
     text(ctx, `Esc: pause   M: sound ${app.muted ? 'off' : 'on'}`, W - 20, 30, { size: 16, align: 'right', color: C.dim });
     if (b.time < 12) {
       ctx.globalAlpha = Math.min(1, (12 - b.time) / 2);
-      const drop = b.map ? 'Down + Space: drop down    ' : '';
-      text(ctx, `A / D or arrows: move    Space: jump    ${drop}J: attack    K: dash    L: special`, W / 2, 696, { size: 20, align: 'center', maxW: W - 40 });
+      const drop = b.map ? 'Down + Space or Up: drop down    ' : '';
+      text(ctx, `A / D or arrows: move    Space or Up: jump    ${drop}J: attack    K: dash    L: special`, W / 2, 696, { size: 20, align: 'center', maxW: W - 40 });
       ctx.globalAlpha = 1;
     }
     if (b.status === 'through') {
@@ -147,8 +147,10 @@
   }
 
   function buildBattle(app) {
+    // Quitting a climb loses it, so the button says so; a boss fight keeps the climb.
+    const quit = app.battle && app.battle.map ? 'Quit (climb starts over)' : 'Quit to hub';
     const items = app.paused
-      ? [button('resume', 490, 290, 300, 64, 'Resume'), button('quit', 490, 372, 300, 64, 'Quit to hub')]
+      ? [button('resume', 490, 290, 300, 64, 'Resume'), button('quit', 490, 372, 300, 64, quit)]
       : [];
     const decor = (ctx, t) => {
       drawHud(ctx, app, t);
@@ -312,13 +314,13 @@
         else if (c.coins > 0) line(`+${c.coins} coins from the climb`, 262, 28, C.good);
         line('Now beat the boss:', 340, 30, C.dim);
         line(flow.bossName(lv.index), 420, 86, C.bad);
-        line('J: attack    K: dash    L: special    Space: jump', 510, 24, C.text);
+        line('J: attack    K: dash    L: special    Space or Up: jump', 510, 24, C.text);
       } else {
         line(`LEVEL ${lv.index}`, 160, 48, C.dim);
         line(flow.worldName(lv.world), 240, 88, C.gold);
         line(levelView.GOALS[lv.objective], 338, 32, C.text);
         line(`Behind the door waits the ${flow.bossName(lv.index)}.`, 390, 26, C.dim);
-        line('Arrows: move    Space: jump    Down + Space: drop down    J: attack', 456, 24, C.text);
+        line('Arrows: move    Space or Up: jump    Down + Space or Up: drop down    J: attack', 456, 24, C.text);
         const rec = `Recommended hero level: ${rules.recommendedHeroLevel(lv.world)}`;
         const below = flow.belowRecommended(app.save, lv.world);
         line(below ? `${rec}  -  yours is ${heroNow(app.save)}` : rec, 516, 24, below ? C.gold : C.dim);

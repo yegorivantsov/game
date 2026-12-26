@@ -43,6 +43,15 @@ test('jump needs a fresh press: pressed Space -> true, merely held Space -> fals
   assert.equal(input.inputFromKeys(set(), set()).jump, false);
 });
 
+test('ArrowUp and KeyW jump on a fresh press only, also with Down held (drop through)', () => {
+  for (const code of ['ArrowUp', 'KeyW']) {
+    assert.equal(input.inputFromKeys(set(code), set(code)).jump, true, code);
+    assert.equal(input.inputFromKeys(set(code), set()).jump, false, code);
+    const drop = input.inputFromKeys(set('ArrowDown', code), set(code));
+    assert.deepEqual([drop.down, drop.jump], [true, true], code);
+  }
+});
+
 test('attack, dash and special fire from KeyJ, KeyK and KeyL', () => {
   const i = input.inputFromKeys(set('KeyJ', 'KeyK', 'KeyL'), set());
   assert.equal(i.attack, true);
@@ -71,10 +80,10 @@ test('does not mutate its arguments', () => {
 });
 
 test('isGameCode covers exactly the battle keys', () => {
-  for (const c of ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Space', 'KeyJ', 'KeyK', 'KeyL']) {
+  for (const c of ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Space', 'ArrowUp', 'KeyW', 'KeyJ', 'KeyK', 'KeyL']) {
     assert.equal(input.isGameCode(c), true, c);
   }
-  for (const c of ['KeyM', 'Enter', 'Escape', 'KeyQ', 'ArrowUp']) assert.equal(input.isGameCode(c), false, c);
+  for (const c of ['KeyM', 'Enter', 'Escape', 'KeyQ']) assert.equal(input.isGameCode(c), false, c);
 });
 
 test('menuAction maps keys to menu moves', () => {
